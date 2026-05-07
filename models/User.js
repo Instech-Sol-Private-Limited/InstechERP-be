@@ -1,0 +1,65 @@
+const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
+
+const permissionSchema = new mongoose.Schema({
+  projects: { type: Boolean, default: false },
+  payments: { type: Boolean, default: false },
+  expenses: { type: Boolean, default: false },
+  payrolls: { type: Boolean, default: false },
+  employees: { type: Boolean, default: false },
+  users: { type: Boolean, default: false },
+  reports: { type: Boolean, default: false },
+  resources: { type: Boolean, default: false },
+  timeLogs: { type: Boolean, default: false },
+}, { _id: false });
+
+const userSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: [true, 'Name is required'], trim: true, maxlength: [60, 'Name cannot exceed 60 characters'] },
+    email: { type: String, required: [true, 'Email is required'], unique: true, lowercase: true, trim: true, match: [/^\S+@\S+\.\S+$/, 'Please provide a valid email'] },
+    password: { type: String, required: [true, 'Password is required'], minlength: [6, 'Password must be at least 6 characters'], select: false },
+    currency: { type: String, default: 'USD', enum: ['USD', 'EUR', 'GBP', 'PKR', 'INR', 'CAD', 'AUD'] },
+    avatar: { type: String, default: null },
+    role: { type: String, enum: ['superadmin', 'admin', 'hr', 'project_manager'], default: 'admin' },
+    permissions: { type: permissionSchema, default: () => ({}) },
+    status: { type: String, enum: ['active', 'disabled'], default: 'active' },
+    companyOwner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  },
+  { timestamps: true }
+);
+
+userSchema.pre('validate', function (next) {
+  if (this.role === 'superadmin') {
+    this.permissions = { projects: true, payments: true, expenses: true, payrolls: true, employees: true, users: true, reports: true, resources: true, timeLogs: true };
+  }
+  if (this.role === 'hr') {
+    this.permissions = { projects: false, payments: false, expenses: true, payrolls: true, employees: true, users: false, reports: false, resources: false, timeLogs: false };
+  }
+  if (this.role === 'project_manager') {
+    this.permissions = { projects: true, payments: false, expenses: false, payrolls: false, employees: true, users: false, reports: true, resources: true, timeLogs: true };
+  }
+  if (this.role === 'admin') {
+    const hasCustomPermissions = this.permissions && Object.keys(this.permissions.toObject ? this.permissions.toObject() : this.permissions).some((key) => this.permissions[key] === true);
+    if (!hasCustomPermissions) this.permissions = { projects: true, payments: true, expenses: true, payrolls: true, employees: true, users: false, reports: true, resources: true, timeLogs: true };
+  }
+  next();
+});
+
+userSchema.pre('save', async function (next) {
+  if (!this.isModified('password')) return next();
+  this.password = await bcrypt.hash(this.password, 12);
+  next();
+});
+
+userSchema.methods.comparePassword = async function (candidatePassword) {
+  return await bcrypt.compare(candidatePassword, this.password);
+};
+
+userSchema.methods.toJSON = function () {
+  const obj = this.toObject();
+  delete obj.password;
+  return obj;
+};
+
+module.exports = mongoose.model('User', userSchema);
