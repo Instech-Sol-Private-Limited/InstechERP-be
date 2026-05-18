@@ -113,6 +113,7 @@ router.post(
       const setting = await getCurrencySetting(req.companyOwnerId);
       const paymentCurrency = normalizeCurrency(currency, project.currency || (project.platform === 'direct' ? 'PKR' : 'USD'));
       const previousPayments = await Payment.find({ project: projectId });
+      const projectCurrency = normalizeCurrency(project.currency, project.platform === 'direct' ? 'PKR' : 'USD');
       const previousTotal = previousPayments.reduce((s, p) => s + convert(p.amount || 0, p.currency || projectCurrency, projectCurrency, setting.usdToPkrRate || 280), 0);
       const cumulativeTotal = previousTotal + convert(Number(amount), paymentCurrency, projectCurrency, setting.usdToPkrRate || 280);
       const fee = feeAmount !== undefined ? Number(feeAmount) : Number(amount) * ((project.serviceFeePercent || 0) / 100);
