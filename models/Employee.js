@@ -23,6 +23,13 @@ const employeeSchema = new mongoose.Schema(
     basicSalary: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ['active', 'inactive', 'terminated'], default: 'active' },
     notes: { type: String, trim: true, default: '' },
+    employmentType: { type: String, enum: ['full_time', 'part_time', 'contract', 'internship'], default: 'full_time' },
+    // Both null = there is no probation on record.
+    probationEndsOn: { type: Date, default: null },
+    confirmedOn: { type: Date, default: null },
+    // Filled in when offboarding is finished.
+    lastWorkingDay: { type: Date, default: null },
+    exitReason: { type: String, trim: true, default: '' },
   },
   { timestamps: true }
 );
