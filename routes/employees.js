@@ -7,6 +7,7 @@ const Attendance = require('../models/Attendance');
 const LeaveRequest = require('../models/LeaveRequest');
 const Shift = require('../models/Shift');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
+const { recordPunches, forgetDevicePunches } = require('../utils/punches');
 const { containsText } = require('../utils/query');
 const { canSeeSalaries } = require('../utils/salaryAccess');
 
@@ -37,6 +38,19 @@ const checkShift = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+// One device ID belongs to one employee.
+const checkDeviceUser = async (req, res, next) => {
+  try {
+    if (req.body.deviceUserId === undefined) return next();
+    req.body.deviceUserId = String(req.body.deviceUserId || '').trim();
+    const filter = { owner: req.companyOwnerId, deviceUserId: req.body.deviceUserId };
+    if (req.params.id) filter._id = { $ne: req.params.id };
+    const other = req.body.deviceUserId && await Employee.findOne(filter).select('employeeName').lean();
+    if (other) return res.status(409).json({ success: false, message: `Device ID ${req.body.deviceUserId} already belongs to ${other.employeeName}.` });
+    next();
+  } catch (err) { next(err); }
+};
+
 router.get('/', async (req, res, next) => {
   try {
     const { status, q, sort = 'employeeName' } = req.query;
@@ -53,22 +67,28 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', canManage, dropSalaryInput, checkShift, [body('employeeName').trim().notEmpty().withMessage('Employee name is required')], async (req, res, next) => {
+router.post('/', canManage, dropSalaryInput, checkShift, checkDeviceUser, [body('employeeName').trim().notEmpty().withMessage('Employee name is required')], async (req, res, next) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
     const employee = await Employee.create({ ...req.body, owner: req.companyOwnerId });
+    if (employee.deviceUserId) await recordPunches(employee);
     res.status(201).json({ success: true, data: hideSalary(req.user, employee) });
   } catch (err) { next(err); }
 });
 
-router.patch('/:id', canManage, dropSalaryInput, checkShift, async (req, res, next) => {
+router.patch('/:id', canManage, dropSalaryInput, checkShift, checkDeviceUser, async (req, res, next) => {
   try {
-    const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','workLocation','dateOfJoining','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes'];
+    const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','workLocation','dateOfJoining','deviceUserId','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes'];
     const updates = {};
     allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
-    const employee = await Employee.findOneAndUpdate({ _id: req.params.id, owner: req.companyOwnerId }, updates, { new: true, runValidators: true });
+    const before = await Employee.findOne({ _id: req.params.id, owner: req.companyOwnerId }).select('deviceUserId').lean();
+    const employee = before && await Employee.findOneAndUpdate({ _id: req.params.id, owner: req.companyOwnerId }, updates, { new: true, runValidators: true });
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
+    if (employee.deviceUserId !== (before.deviceUserId || '')) {
+      await forgetDevicePunches(employee);
+      await recordPunches(employee);
+    }
     res.json({ success: true, data: hideSalary(req.user, employee) });
   } catch (err) { next(err); }
 });

@@ -18,6 +18,8 @@ app.use(cors({
   origin: '*',
   credentials: true,
 }));
+// Reads the raw body itself, so it comes before the JSON parser.
+app.use('/api/device-events', require('./routes/deviceEvents'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -33,6 +35,7 @@ app.use('/api/employees', require('./routes/employees'));
 app.use('/api/users', require('./routes/users'));
 app.use('/api/project-manager', require('./routes/projectManager'));
 app.use('/api/attendance', require('./routes/people').attendance);
+app.use('/api/attendance-devices', require('./routes/attendanceDevices'));
 app.use('/api/shifts', require('./routes/shifts'));
 app.use('/api/leaves', require('./routes/people').leaves);
 app.use('/api/portal', require('./routes/portal'));

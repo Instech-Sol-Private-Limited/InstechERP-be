@@ -16,6 +16,9 @@ async function shiftFor(employee) {
 
 const workingDaysOf = (shift) => shift?.workingDays || DEFAULT_WORKING_DAYS;
 
+// Minutes from start to end, across midnight if needed.
+const shiftLength = (shift) => (toMinutes(shift.endTime) - toMinutes(shift.startTime) + DAY) % DAY || DAY;
+
 // Which working day "now" belongs to, and how late a check-in now would be.
 // A day runs from halfway through the break before the shift until the same time next
 // day, so a 21:00-05:00 shift, or overtime past midnight, stays on the day it started.
@@ -23,7 +26,7 @@ function shiftMoment(shift, now = new Date()) {
   const clock = localClock(now);
   if (!shift) return { date: dayOf(clock), lateMinutes: 0 };
   const start = toMinutes(shift.startTime);
-  const length = (toMinutes(shift.endTime) - start + DAY) % DAY || DAY;
+  const length = shiftLength(shift);
   const dayBegins = start - Math.floor((DAY - length) / 2);
   const date = dayOf(new Date(clock.getTime() - dayBegins * MINUTE));
   const startsAt = new Date(`${date}T00:00:00.000Z`).getTime() + start * MINUTE;
@@ -33,4 +36,4 @@ function shiftMoment(shift, now = new Date()) {
   return { date, lateMinutes: late ? minutesAfterStart : 0 };
 }
 
-module.exports = { shiftFor, workingDaysOf, shiftMoment };
+module.exports = { shiftFor, workingDaysOf, shiftLength, shiftMoment };
