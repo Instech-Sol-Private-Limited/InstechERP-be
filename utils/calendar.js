@@ -15,6 +15,13 @@ const isDateKey = (value) => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 };
 
+// The moment at which the company's wall clock shows `text` (YYYY-MM-DDTHH:MM:SS).
+function companyTimeToDate(text) {
+  const wanted = new Date(`${text}Z`);
+  if (Number.isNaN(wanted.getTime())) return wanted;
+  return new Date(wanted.getTime() - (localClock(wanted).getTime() - wanted.getTime()));
+}
+
 const isMonthKey = (value) => typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 
 // Days from start to end, both included, that fall on the given weekdays (0 = Sunday).
@@ -27,4 +34,4 @@ function workingDays(start, end, weekdays) {
   return days;
 }
 
-module.exports = { localClock, todayKey, isDateKey, isMonthKey, workingDays };
+module.exports = { localClock, companyTimeToDate, todayKey, isDateKey, isMonthKey, workingDays };

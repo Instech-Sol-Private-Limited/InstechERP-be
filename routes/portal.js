@@ -9,6 +9,7 @@ const ProjectAssignment = require('../models/ProjectAssignment');
 const TimeLog = require('../models/TimeLog');
 const { protect, restrictTo } = require('../middleware/auth');
 const { shiftFor, workingDaysOf, shiftMoment } = require('../utils/shifts');
+const { monthlyTimesheet } = require('../utils/timesheet');
 const { todayKey, isDateKey, isMonthKey, workingDays } = require('../utils/calendar');
 
 router.use(protect, restrictTo('employee'));
@@ -22,7 +23,7 @@ router.get('/', async (req, res, next) => {
     const shift = await myShift(req);
     const today = shiftMoment(shift).date;
     const [profile, attendanceToday, pendingLeaves, approvedLeaves, assignments] = await Promise.all([
-      Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('employeeName email contactNumber designation department supervisor workLocation dateOfJoining').lean(),
+      Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('employeeName email contactNumber designation department supervisor workLocation dateOfJoining deviceUserId').lean(),
       Attendance.findOne({ ...mine(req), date: today }).lean(),
       LeaveRequest.countDocuments({ ...mine(req), status: 'pending' }),
       LeaveRequest.find({ ...mine(req), status: 'approved', startDate: { $gte: `${today.slice(0, 4)}-01-01`, $lte: `${today.slice(0, 4)}-12-31` } }).select('type days').lean(),
@@ -32,21 +33,29 @@ router.get('/', async (req, res, next) => {
     approvedLeaves.forEach((l) => { leaveDaysByType[l.type] = (leaveDaysByType[l.type] || 0) + l.days; });
     res.json({
       success: true,
-      data: { today, shift: shift && { name: shift.name, startTime: shift.startTime, endTime: shift.endTime, workingDays: shift.workingDays, graceMinutes: shift.graceMinutes }, profile, attendanceToday, pendingLeaves, leaveDaysThisYear: approvedLeaves.reduce((s, l) => s + l.days, 0), leaveDaysByType, activeAssignments: assignments },
+      data: { today, usesDevice: !!profile?.deviceUserId, shift: shift && { name: shift.name, startTime: shift.startTime, endTime: shift.endTime, workingDays: shift.workingDays, graceMinutes: shift.graceMinutes }, profile, attendanceToday, pendingLeaves, leaveDaysThisYear: approvedLeaves.reduce((s, l) => s + l.days, 0), leaveDaysByType, activeAssignments: assignments },
     });
   } catch (err) { next(err); }
 });
 
-router.get('/attendance', async (req, res, next) => {
+router.get('/timesheet', async (req, res, next) => {
   try {
     const month = req.query.month || todayKey().slice(0, 7);
     if (!isMonthKey(month)) return res.status(400).json({ success: false, message: 'Month must be YYYY-MM.' });
-    const rows = await Attendance.find({ ...mine(req), date: { $gte: `${month}-01`, $lte: `${month}-31` } }).select('date status checkIn checkOut lateMinutes note').sort('-date').lean();
-    res.json({ success: true, data: rows });
+    const employee = await Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('owner shift dateOfJoining').lean();
+    res.json({ success: true, data: await monthlyTimesheet(employee, month) });
   } catch (err) { next(err); }
 });
 
-router.post('/attendance/check-in', async (req, res, next) => {
+// Employees on the attendance device clock in there, not from the portal.
+const portalClockOnly = async (req, res, next) => {
+  try {
+    if (await Employee.exists({ _id: req.user.employee, deviceUserId: { $gt: '' } })) return res.status(409).json({ success: false, message: 'Your attendance comes from the attendance device.' });
+    next();
+  } catch (err) { next(err); }
+};
+
+router.post('/attendance/check-in', portalClockOnly, async (req, res, next) => {
   try {
     const now = new Date();
     const { date, lateMinutes } = shiftMoment(await myShift(req), now);
@@ -61,7 +70,7 @@ router.post('/attendance/check-in', async (req, res, next) => {
   }
 });
 
-router.post('/attendance/check-out', async (req, res, next) => {
+router.post('/attendance/check-out', portalClockOnly, async (req, res, next) => {
   try {
     // The latest open check-in, so a shift that passes midnight can still be closed.
     const row = await Attendance.findOne({ ...mine(req), checkIn: { $gte: new Date(Date.now() - 18 * 60 * 60 * 1000) }, checkOut: null }).sort('-date');
