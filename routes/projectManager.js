@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const { protect, restrictTo } = require('../middleware/auth');
+const { hasFullAccess } = require('../utils/roles');
 const Project = require('../models/Project');
 const Employee = require('../models/Employee');
 const ProjectAssignment = require('../models/ProjectAssignment');
@@ -10,7 +11,7 @@ const User = require('../models/User');
 
 router.use(protect, restrictTo('superadmin', 'admin', 'project_manager'));
 
-const canApproveLogs = (req) => ['superadmin', 'admin'].includes(req.user.role);
+const canApproveLogs = (req) => req.user.role === 'admin' || hasFullAccess(req.user);
 
 const companyMembers = async (req) => {
   const members = await User.find({ $or: [{ _id: req.companyOwnerId }, { companyOwner: req.companyOwnerId }, { createdBy: req.companyOwnerId }] }).select('_id').lean();
@@ -185,7 +186,7 @@ router.post('/time-logs', [
       if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
     }
     if (['approved', 'rejected'].includes(req.body.status) && !canApproveLogs(req)) {
-      return res.status(403).json({ success: false, message: 'Only Super Admin/Admin can approve or reject time logs.' });
+      return res.status(403).json({ success: false, message: 'Only the Super Admin, an admin or the Operations Manager can approve or reject time logs.' });
     }
     const log = await TimeLog.create({ ...req.body, owner: req.companyOwnerId, loggedBy: req.user._id });
     await log.populate('project', 'name platform status deliveryStage healthStatus completionPercent');
@@ -207,7 +208,7 @@ router.patch('/time-logs/:id', async (req, res, next) => {
     if (!canApproveLogs(req)) {
       if (existing.status === 'approved') return res.status(409).json({ success: false, message: 'This time log is approved. Ask an admin to reopen it before changing it.' });
       if (['approved', 'rejected'].includes(updates.status) && updates.status !== existing.status) {
-        return res.status(403).json({ success: false, message: 'Only Super Admin/Admin can approve or reject time logs.' });
+        return res.status(403).json({ success: false, message: 'Only the Super Admin, an admin or the Operations Manager can approve or reject time logs.' });
       }
     }
     const log = await TimeLog.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true }).populate('project', 'name platform status deliveryStage healthStatus completionPercent').populate('employee', 'employeeName designation department').populate('loggedBy', 'name role');

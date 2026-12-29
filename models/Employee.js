@@ -9,6 +9,8 @@ const employeeSchema = new mongoose.Schema(
     cnic: { type: String, trim: true, default: '' },
     designation: { type: String, trim: true, default: '' },
     department: { type: String, trim: true, default: '' },
+    // The login of the manager whose team this person is in.
+    manager: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     supervisor: { type: String, trim: true, default: '' },
     workLocation: { type: String, trim: true, default: '' },
     dateOfJoining: { type: Date, default: null },
@@ -27,5 +29,6 @@ const employeeSchema = new mongoose.Schema(
 
 employeeSchema.index({ owner: 1, employeeName: 1 });
 employeeSchema.index({ owner: 1, deviceUserId: 1 });
+employeeSchema.index({ manager: 1 });
 
 module.exports = mongoose.model('Employee', employeeSchema);

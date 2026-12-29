@@ -1,6 +1,8 @@
-// Salary figures are for HR, the accountant and the Super Admin only. This goes by role, so an old or
+// Salary figures are for HR, the accountant, the Operations Manager and the Super Admin only. This goes by role, so an old or
 // hand-edited permission cannot open them to anyone else.
-const SALARY_ROLES = ['superadmin', 'hr', 'accountant'];
+const { FULL_ACCESS_ROLES } = require('./roles');
+
+const SALARY_ROLES = [...FULL_ACCESS_ROLES, 'hr', 'accountant'];
 const canSeeSalaries = (user) => SALARY_ROLES.includes(user?.role);
 
 // Expenses in the "salary" category are salary figures too.

@@ -39,6 +39,9 @@ app.use('/api/attendance-devices', require('./routes/attendanceDevices'));
 app.use('/api/shifts', require('./routes/shifts'));
 app.use('/api/leaves', require('./routes/people').leaves);
 app.use('/api/portal', require('./routes/portal'));
+app.use('/api/approvals', require('./routes/approvals'));
+app.use('/api/expense-requests', require('./routes/expenseRequests'));
+app.use('/api/team', require('./routes/team'));
 app.use('/api/settings', require('./routes/settings'));
 
 // Health check
