@@ -8,12 +8,12 @@ const Payroll = require('../models/Payroll');
 const ProjectAssignment = require('../models/ProjectAssignment');
 const TimeLog = require('../models/TimeLog');
 const User = require('../models/User');
-const { protect, restrictTo } = require('../middleware/auth');
+const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require('../utils/currency');
 const { recalcProjectFinancials } = require('../utils/projectOps');
 
 router.use(protect);
-router.use(restrictTo('superadmin', 'admin'));
+router.use(restrictTo('superadmin', 'admin'), requirePermission('projects'));
 
 const companyMemberIds = async (req) => {
   const members = await User.find({
@@ -26,12 +26,24 @@ const projectFilter = async (req) => ({ user: { $in: await companyMemberIds(req)
 
 async function enrichProjects(projects, setting) {
   const rate = setting?.usdToPkrRate || 280;
-  return Promise.all(projects.map(async (p) => {
-    const [paymentCount, assignments, latestLog] = await Promise.all([
-      Payment.countDocuments({ project: p._id }),
-      ProjectAssignment.find({ project: p._id }).populate('employee', 'employeeName designation department status').lean(),
-      TimeLog.findOne({ project: p._id }).populate('employee', 'employeeName').populate('loggedBy', 'name role').sort('-date -createdAt').lean(),
-    ]);
+  const ids = projects.map((p) => p._id);
+  const [payments, assignments, logs] = await Promise.all([
+    Payment.find({ project: { $in: ids } }).select('project').lean(),
+    ProjectAssignment.find({ project: { $in: ids } }).select('project employee').lean(),
+    TimeLog.find({ project: { $in: ids } }).select('project').sort('-date -createdAt').lean(),
+  ]);
+
+  const paymentCount = {};
+  payments.forEach((p) => { paymentCount[p.project] = (paymentCount[p.project] || 0) + 1; });
+  const assignedEmployees = {};
+  assignments.forEach((a) => { (assignedEmployees[a.project] ||= []).push(String(a.employee)); });
+  const latestLogId = {};
+  logs.forEach((l) => { latestLogId[l.project] ||= l._id; }); // newest first
+  const latestLogs = await TimeLog.find({ _id: { $in: Object.values(latestLogId) } }).populate('employee', 'employeeName').populate('loggedBy', 'name role').lean();
+  const latestLog = Object.fromEntries(latestLogs.map((l) => [String(l.project), l]));
+
+  return projects.map((p) => {
+    const id = String(p._id);
     return {
       ...p,
       currency: normalizeCurrency(p.currency, p.platform === 'direct' ? 'PKR' : 'USD'),
@@ -44,12 +56,12 @@ async function enrichProjects(projects, setting) {
       hourlyRateUSD: toUSD(p.hourlyRate || 0, p.currency, rate),
       hourlyRatePKR: toPKR(p.hourlyRate || 0, p.currency, rate),
       exchangeRate: rate,
-      paymentCount,
-      assignmentCount: assignments.length,
-      resourceCount: new Set(assignments.map((a) => String(a.employee?._id || a.employee))).size,
-      latestTimeLog: latestLog,
+      paymentCount: paymentCount[id] || 0,
+      assignmentCount: (assignedEmployees[id] || []).length,
+      resourceCount: new Set(assignedEmployees[id]).size,
+      latestTimeLog: latestLog[id] || null,
     };
-  }));
+  });
 }
 
 router.get('/', async (req, res, next) => {

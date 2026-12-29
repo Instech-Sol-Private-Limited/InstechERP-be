@@ -5,6 +5,7 @@ const Expense = require('../models/Expense');
 const Payroll = require('../models/Payroll');
 const { protect, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, toPKR, toUSD, normalizeCurrency } = require('../utils/currency');
+const { containsText } = require('../utils/query');
 
 router.use(protect, requirePermission('expenses'));
 
@@ -25,7 +26,7 @@ router.get('/', async (req, res, next) => {
     } else if (year) {
       filter.date = { $gte: new Date(`${year}-01-01T00:00:00.000Z`), $lt: new Date(`${Number(year)+1}-01-01T00:00:00.000Z`) };
     }
-    if (q) filter.$or = [{ title: new RegExp(q, 'i') }, { vendor: new RegExp(q, 'i') }, { note: new RegExp(q, 'i') }];
+    if (q) filter.$or = [{ title: containsText(q) }, { vendor: containsText(q) }, { note: containsText(q) }];
     const skip = (Number(page) - 1) * Number(limit);
     const setting = await getCurrencySetting(req.companyOwnerId);
     const rate = setting.usdToPkrRate || 280;

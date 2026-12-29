@@ -5,6 +5,12 @@ const dotenv = require('dotenv');
 
 dotenv.config();
 
+const missingEnv = ['MONGODB_URI', 'JWT_SECRET'].filter((name) => !process.env[name]);
+if (missingEnv.length) {
+  console.error(`❌ Missing required environment variables: ${missingEnv.join(', ')}. See .env.example.`);
+  process.exit(1);
+}
+
 const app = express();
 
 // Middleware
@@ -35,10 +41,22 @@ app.get('/api/health', (req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(err.status || 500).json({
+  if (err.name === 'ValidationError') {
+    const first = Object.values(err.errors || {})[0];
+    return res.status(400).json({ success: false, message: first?.message || err.message });
+  }
+  if (err.name === 'CastError') {
+    return res.status(400).json({ success: false, message: `Invalid value for ${err.path}.` });
+  }
+  if (err.code === 11000) {
+    return res.status(409).json({ success: false, message: 'A record with these details already exists.' });
+  }
+  const status = err.status || 500;
+  if (status >= 500) console.error(err.stack);
+  const hideDetails = status >= 500 && process.env.NODE_ENV === 'production';
+  res.status(status).json({
     success: false,
-    message: err.message || 'Internal Server Error',
+    message: hideDetails ? 'Internal Server Error' : (err.message || 'Internal Server Error'),
   });
 });
 

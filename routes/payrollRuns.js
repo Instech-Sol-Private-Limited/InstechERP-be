@@ -62,7 +62,7 @@ router.post('/submit-month', [
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
-    const existingOpen = await PayrollRun.findOne({ owner: req.companyOwnerId, month: req.body.month, status: { $in: ['submitted', 'under_review', 'amendment_requested', 'approved'] } });
+    const existingOpen = await PayrollRun.findOne({ owner: req.companyOwnerId, month: req.body.month, status: { $in: ['submitted', 'under_review', 'amendment_requested', 'approved', 'paid'] } });
     if (existingOpen) {
       if (existingOpen.status === 'amendment_requested') {
         req.params.id = existingOpen._id;
@@ -99,10 +99,10 @@ router.post('/submit-month', [
       grossTotal: summary.grossTotal,
       netTotal: summary.netTotal,
       deductionsTotal: summary.deductionsTotal,
-      notes: req.body.notes || '',
+      notes: req.body.notes || req.body.note || '',
       status: 'submitted',
       submittedAt: new Date(),
-      history: [{ action: 'submitted', by: req.user._id, comment: req.body.notes || '' }],
+      history: [{ action: 'submitted', by: req.user._id, comment: req.body.notes || req.body.note || '' }],
     });
     res.status(201).json({ success: true, data: run });
   } catch (err) { next(err); }
@@ -113,6 +113,7 @@ router.patch('/:id/recalculate', async (req, res, next) => {
     const run = await PayrollRun.findOne({ _id: req.params.id, owner: req.companyOwnerId });
     if (!run) return res.status(404).json({ success: false, message: 'Payroll request not found.' });
     if (!['amendment_requested', 'draft', 'submitted'].includes(run.status) && !canReview(req)) return res.status(403).json({ success: false, message: 'This request is locked.' });
+    if (['approved', 'paid'].includes(run.status)) return res.status(409).json({ success: false, message: 'This salary sheet is approved. Request an amendment before recalculating it.' });
     const summary = await calculateMonth(req.companyOwnerId, run.month);
     run.payrolls = summary.payrolls.map((p) => p._id);
     run.employeeCount = summary.employeeCount;
@@ -138,6 +139,8 @@ router.patch('/:id/review', restrictTo('superadmin', 'admin'), async (req, res, 
     if (!allowed.includes(status)) return res.status(400).json({ success: false, message: 'Invalid review status.' });
     const run = await PayrollRun.findOne({ _id: req.params.id, owner: req.companyOwnerId });
     if (!run) return res.status(404).json({ success: false, message: 'Payroll request not found.' });
+    if (run.status === 'paid') return res.status(409).json({ success: false, message: 'This salary sheet is already paid and can no longer be changed.' });
+    if (status === 'paid' && run.status !== 'approved') return res.status(409).json({ success: false, message: 'Approve the salary sheet before marking it as paid.' });
     run.status = status;
     run.reviewedBy = req.user._id;
     run.reviewedAt = new Date();

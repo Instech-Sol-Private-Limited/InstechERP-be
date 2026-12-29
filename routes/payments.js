@@ -4,12 +4,12 @@ const { body, validationResult } = require('express-validator');
 const Payment = require('../models/Payment');
 const Project = require('../models/Project');
 const User = require('../models/User');
-const { protect, restrictTo } = require('../middleware/auth');
+const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require('../utils/currency');
 const { recalcProjectFinancials, recalcPaymentCumulative } = require('../utils/projectOps');
 
 router.use(protect);
-router.use(restrictTo('superadmin', 'admin'));
+router.use(restrictTo('superadmin', 'admin'), requirePermission('payments'));
 
 const companyMemberIds = async (req) => {
   const members = await User.find({ $or: [{ _id: req.companyOwnerId }, { companyOwner: req.companyOwnerId }, { createdBy: req.companyOwnerId }] }).select('_id').lean();

@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { protect, restrictTo } = require('../middleware/auth');
+const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const Project = require('../models/Project');
 const Payment = require('../models/Payment');
 const Expense = require('../models/Expense');
@@ -12,7 +12,7 @@ const User = require('../models/User');
 const { getCurrencySetting, toPKR, toUSD } = require('../utils/currency');
 const { rangeFromQuery, groupKey } = require('../utils/reporting');
 
-router.use(protect, restrictTo('superadmin', 'admin'));
+router.use(protect, restrictTo('superadmin', 'admin'), requirePermission('reports'));
 
 const companyMemberIds = async (req) => {
   const members = await User.find({ $or: [{ _id: req.companyOwnerId }, { companyOwner: req.companyOwnerId }, { createdBy: req.companyOwnerId }] }).select('_id').lean();
@@ -45,19 +45,26 @@ router.get('/enterprise', async (req, res, next) => {
       ProjectAssignment.find({ owner: req.companyOwnerId }).populate('project', 'name status platform').populate('employee', 'employeeName designation department status').lean(),
     ]);
 
+    // Totals count money that has moved, like the dashboard. A status filter overrides that.
+    const countedPayments = req.query.paymentStatus ? payments : payments.filter((p) => p.status !== 'pending');
+    const countedExpenses = req.query.expenseStatus ? expenses : expenses.filter((e) => e.status !== 'pending');
+    const countedPayrolls = (req.query.payrollStatus ? payrolls : payrolls.filter((p) => p.status === 'paid')).filter((p) => {
+      const d = new Date(`${p.month}-01T00:00:00.000Z`);
+      return d >= start && d < end;
+    });
+
     const buckets = {};
-    payments.filter((p) => p.status !== 'pending').forEach((p) => {
+    countedPayments.forEach((p) => {
       const net = Number(p.netAmount ?? Math.max((p.amount || 0) - (p.feeAmount || 0), 0));
       const key = groupKey(p.date, periodType);
       addBucket(buckets, key, { incomeUSD: toUSD(net, p.currency || p.project?.currency || 'USD', rate), incomePKR: toPKR(net, p.currency || p.project?.currency || 'USD', rate) });
     });
-    expenses.filter((e) => e.status !== 'pending').forEach((e) => {
+    countedExpenses.forEach((e) => {
       const key = groupKey(e.date, periodType);
       addBucket(buckets, key, { expensesUSD: toUSD(e.amount || 0, e.currency || 'PKR', rate), expensesPKR: toPKR(e.amount || 0, e.currency || 'PKR', rate) });
     });
-    payrolls.forEach((p) => {
-      const d = new Date(`${p.month || new Date().toISOString().slice(0,7)}-01T00:00:00.000Z`);
-      if (d < start || d >= end) return;
+    countedPayrolls.forEach((p) => {
+      const d = new Date(`${p.month}-01T00:00:00.000Z`);
       const key = groupKey(d, periodType);
       addBucket(buckets, key, { payrollUSD: toUSD(p.netSalary || 0, p.currency || 'PKR', rate), payrollPKR: toPKR(p.netSalary || 0, p.currency || 'PKR', rate) });
     });
@@ -81,9 +88,9 @@ router.get('/enterprise', async (req, res, next) => {
     totals.profitPKR = totals.incomePKR - totals.expensesPKR - totals.payrollPKR;
 
     const expenseByCategory = {};
-    expenses.forEach((e) => { expenseByCategory[e.category] = (expenseByCategory[e.category] || 0) + toPKR(e.amount || 0, e.currency || 'PKR', rate); });
+    countedExpenses.forEach((e) => { expenseByCategory[e.category] = (expenseByCategory[e.category] || 0) + toPKR(e.amount || 0, e.currency || 'PKR', rate); });
     const payrollByDepartment = {};
-    payrolls.forEach((p) => { payrollByDepartment[p.department || 'General'] = (payrollByDepartment[p.department || 'General'] || 0) + toPKR(p.netSalary || 0, p.currency || 'PKR', rate); });
+    countedPayrolls.forEach((p) => { payrollByDepartment[p.department || 'General'] = (payrollByDepartment[p.department || 'General'] || 0) + toPKR(p.netSalary || 0, p.currency || 'PKR', rate); });
     const projectHealth = projects.reduce((acc, p) => { const k = p.healthStatus || 'on_track'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});
 
     res.json({

@@ -46,7 +46,8 @@ async function recalcProjectFinancials(projectId, ownerId) {
   const setting = await getCurrencySetting(ownerId || project.user);
   const rate = setting.usdToPkrRate || 280;
   const projectCurrency = normalizeCurrency(project.currency, project.platform === 'direct' ? 'PKR' : 'USD');
-  const payments = await Payment.find({ project: projectId }).lean();
+  // Pending payments are not income yet; the dashboard leaves them out too.
+  const payments = await Payment.find({ project: projectId, status: { $ne: 'pending' } }).lean();
   const projectAmount = (field, fallback = 0) => payments.reduce((sum, p) => {
     const value = field === 'netAmount' ? (p.netAmount ?? Math.max((p.amount || 0) - (p.feeAmount || 0) - (p.taxAmount || 0), 0)) : (p[field] ?? fallback);
     return sum + convert(value || 0, normalizeCurrency(p.currency, projectCurrency), projectCurrency, rate);

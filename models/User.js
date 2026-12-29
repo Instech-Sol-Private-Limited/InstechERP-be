@@ -62,4 +62,6 @@ userSchema.methods.toJSON = function () {
   return obj;
 };
 
+userSchema.index({ companyOwner: 1 });
+
 module.exports = mongoose.model('User', userSchema);

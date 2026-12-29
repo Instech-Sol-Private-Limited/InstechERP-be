@@ -22,4 +22,6 @@ const employeeSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+employeeSchema.index({ owner: 1, employeeName: 1 });
+
 module.exports = mongoose.model('Employee', employeeSchema);
