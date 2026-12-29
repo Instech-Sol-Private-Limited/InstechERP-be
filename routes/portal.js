@@ -10,6 +10,7 @@ const TimeLog = require('../models/TimeLog');
 const PerformanceReview = require('../models/PerformanceReview');
 const { protect } = require('../middleware/auth');
 const { startApproval } = require('../utils/approvals');
+const { requestEvent, waitingEvent } = require('../utils/recordEvents');
 const { withScore } = require('../utils/performance');
 const { shiftFor, workingDaysOf, shiftMoment } = require('../utils/shifts');
 const { monthlyTimesheet } = require('../utils/timesheet');
@@ -107,8 +108,11 @@ router.post('/leaves', async (req, res, next) => {
     if (!days) return res.status(400).json({ success: false, message: 'None of these dates are working days on your shift.' });
     const overlap = await LeaveRequest.exists({ ...mine(req), status: { $in: ['pending', 'approved'] }, startDate: { $lte: endDate }, endDate: { $gte: startDate } });
     if (overlap) return res.status(409).json({ success: false, message: 'You already have a leave request for some of these dates.' });
-    const employee = await Employee.findById(req.user.employee).select('manager').lean();
+    const employee = await Employee.findById(req.user.employee).select('employeeName manager').lean();
     const leave = await LeaveRequest.create({ ...mine(req), type, startDate, endDate, days, reason, ...(await startApproval('leave', req.companyOwnerId, { employee, requester: req.user })) });
+    const about = { owner: req.companyOwnerId, actor: req.user._id, employee };
+    requestEvent('leave', 'requested', leave, about);
+    waitingEvent('leave', leave, about);
     res.status(201).json({ success: true, data: leave });
   } catch (err) { next(err); }
 });

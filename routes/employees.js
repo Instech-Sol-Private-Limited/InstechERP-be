@@ -15,6 +15,7 @@ const { recordPunches, forgetDevicePunches } = require('../utils/punches');
 const { containsText } = require('../utils/query');
 const { MANAGER_ROLES, PORTAL_ROLES } = require('../utils/roles');
 const { canSeeSalaries } = require('../utils/salaryAccess');
+const { employeeEvent } = require('../utils/recordEvents');
 
 // Project managers get the directory only, without salary, bank or identity details.
 const DIRECTORY_FIELDS = 'employeeName designation department supervisor workLocation status';
@@ -98,6 +99,7 @@ router.post('/', canManage, dropSalaryInput, checkShift, checkManager, checkDevi
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
     const employee = await Employee.create({ ...req.body, owner: req.companyOwnerId });
+    employeeEvent('people.employee_added', employee, { owner: req.companyOwnerId, actor: req.user._id });
     if (employee.deviceUserId) await recordPunches(employee);
     res.status(201).json({ success: true, data: hideSalary(req.user, employee) });
   } catch (err) { next(err); }
@@ -108,9 +110,10 @@ router.patch('/:id', canManage, dropSalaryInput, checkShift, checkManager, check
     const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','manager','workLocation','dateOfJoining','deviceUserId','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes','employmentType'];
     const updates = {};
     allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
-    const before = await Employee.findOne({ _id: req.params.id, owner: req.companyOwnerId }).select('deviceUserId').lean();
+    const before = await Employee.findOne({ _id: req.params.id, owner: req.companyOwnerId }).select('deviceUserId status').lean();
     const employee = before && await Employee.findOneAndUpdate({ _id: req.params.id, owner: req.companyOwnerId }, updates, { new: true, runValidators: true });
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
+    if (employee.status !== before.status) employeeEvent('people.employee_status_changed', employee, { owner: req.companyOwnerId, actor: req.user._id, data: { status: employee.status, previousStatus: before.status } });
     if (employee.deviceUserId !== (before.deviceUserId || '')) {
       await forgetDevicePunches(employee);
       await recordPunches(employee);

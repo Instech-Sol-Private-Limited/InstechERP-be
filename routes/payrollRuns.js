@@ -6,6 +6,7 @@ const Payroll = require('../models/Payroll');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
 const { SALARY_ROLES } = require('../utils/salaryAccess');
 const { hasFullAccess } = require('../utils/roles');
+const { payrollEvent } = require('../utils/recordEvents');
 const { getCurrencySetting, toPKR } = require('../utils/currency');
 
 router.use(protect, restrictTo(...SALARY_ROLES), requirePermission('payrolls'));
@@ -87,6 +88,7 @@ router.post('/submit-month', [
       existingOpen.amendmentReason = '';
       existingOpen.history.push({ action: 'resubmitted_after_amendment', by: req.user._id, comment: req.body.notes || req.body.note || '' });
       await existingOpen.save();
+      payrollEvent('submitted', existingOpen, { owner: req.companyOwnerId, actor: req.user._id });
       return res.json({ success: true, data: existingOpen });
     }
     const summary = await calculateMonth(req.companyOwnerId, req.body.month, req.body.payrolls);
@@ -106,6 +108,7 @@ router.post('/submit-month', [
       submittedAt: new Date(),
       history: [{ action: 'submitted', by: req.user._id, comment: req.body.notes || req.body.note || '' }],
     });
+    payrollEvent('submitted', run, { owner: req.companyOwnerId, actor: req.user._id });
     res.status(201).json({ success: true, data: run });
   } catch (err) { next(err); }
 });
@@ -130,6 +133,7 @@ router.patch('/:id/recalculate', async (req, res, next) => {
     }
     run.history.push({ action: req.body.resubmit ? 'resubmitted_after_amendment' : 'recalculated', by: req.user._id, comment: req.body.notes || req.body.note || '' });
     await run.save();
+    if (req.body.resubmit) payrollEvent('submitted', run, { owner: req.companyOwnerId, actor: req.user._id });
     res.json({ success: true, data: run });
   } catch (err) { next(err); }
 });
@@ -143,6 +147,7 @@ router.patch('/:id/review', restrictTo('superadmin'), async (req, res, next) => 
     if (!run) return res.status(404).json({ success: false, message: 'Payroll request not found.' });
     if (run.status === 'paid') return res.status(409).json({ success: false, message: 'This salary sheet is already paid and can no longer be changed.' });
     if (status === 'paid' && run.status !== 'approved') return res.status(409).json({ success: false, message: 'Approve the salary sheet before marking it as paid.' });
+    const before = run.status;
     run.status = status;
     run.reviewedBy = req.user._id;
     run.reviewedAt = new Date();
@@ -155,6 +160,8 @@ router.patch('/:id/review', restrictTo('superadmin'), async (req, res, next) => 
     }
     run.history.push({ action: status, by: req.user._id, comment: comment || '' });
     await run.save();
+    const what = { amendment_requested: 'changes_requested', approved: 'approved', rejected: 'rejected', paid: 'paid' }[status];
+    if (what && status !== before) payrollEvent(what, run, { owner: req.companyOwnerId, actor: req.user._id });
     res.json({ success: true, data: run });
   } catch (err) { next(err); }
 });

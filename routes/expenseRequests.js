@@ -4,6 +4,7 @@ const Employee = require('../models/Employee');
 const ExpenseRequest = require('../models/ExpenseRequest');
 const { protect } = require('../middleware/auth');
 const { startApproval } = require('../utils/approvals');
+const { requestEvent, waitingEvent } = require('../utils/recordEvents');
 const { isDateKey } = require('../utils/calendar');
 
 const router = express.Router();
@@ -31,6 +32,9 @@ router.post('/', async (req, res, next) => {
       employee: employee?._id || null,
       ...(await startApproval('expense', req.companyOwnerId, { employee, requester: req.user })),
     });
+    const about = { owner: req.companyOwnerId, actor: req.user._id, employee };
+    requestEvent('expense', 'requested', request, about);
+    waitingEvent('expense', request, about);
     res.status(201).json({ success: true, data: request });
   } catch (err) { next(err); }
 });
