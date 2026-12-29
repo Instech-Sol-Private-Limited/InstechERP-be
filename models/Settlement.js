@@ -25,6 +25,7 @@ const settlementSchema = new mongoose.Schema(
     ],
     hints: [String], // things to check that the ERP cannot decide
     eobiEmployer: { type: Number, default: 0, min: 0 },
+    adjustments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'PayAdjustment' }], // included in the lines
     net: { type: Number, default: 0 }, // negative: they owe the company
     status: { type: String, enum: ['draft', 'waiting', 'approved', 'paid'], default: 'draft' },
     note: { type: String, trim: true, maxlength: 1000, default: '' },

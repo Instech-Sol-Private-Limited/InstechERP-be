@@ -63,6 +63,8 @@ app.use('/api/development/releases', require('./routes/development/releases'));
 app.use('/api/development/notes', require('./routes/development/notes'));
 app.use('/api/development/skills', require('./routes/development/skills'));
 app.use('/api/development', require('./routes/development'));
+app.use('/api/requests', require('./routes/requests'));
+app.use('/api/corrections', require('./routes/corrections'));
 app.use('/api/portal', require('./routes/portal'));
 app.use('/api/approvals', require('./routes/approvals'));
 app.use('/api/expense-requests', require('./routes/expenseRequests'));

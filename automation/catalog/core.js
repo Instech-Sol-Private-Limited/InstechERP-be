@@ -133,12 +133,12 @@ const triggers = [
   {
     key: 'approvals.waiting',
     group: 'Approvals',
-    label: 'A leave or expense request reaches the next approver',
+    label: 'A request reaches the next approver',
     about: 'none',
     recordLabel: 'Request',
     link: '/dashboard/approvals',
     fields: [
-      { key: 'kind', label: 'Kind of request', type: 'choice', options: [{ value: 'leave', label: 'Leave' }, { value: 'expense', label: 'Expense' }] },
+      { key: 'kind', label: 'Kind of request', type: 'choice', options: [{ value: 'leave', label: 'Leave' }, { value: 'expense', label: 'Expense' }, { value: 'attendance', label: 'Attendance correction' }, { value: 'payroll', label: 'Salary question' }] },
       { key: 'stage', label: 'Step', type: 'choice', options: [{ value: 'manager', label: 'Manager' }, { value: 'hr', label: 'HR' }, { value: 'accounts', label: 'Accounts' }, { value: 'operations', label: 'Operations Manager' }].filter((o) => STAGES.includes(o.value)) },
       { key: 'requesterName', label: 'Who asked', type: 'text' },
     ],
@@ -208,7 +208,7 @@ const templates = [
     ],
   },
   {
-    key: 'approver', group: 'Approvals', name: 'Tell the approver', description: 'Notifies whoever has to answer a leave or expense request next.',
+    key: 'approver', group: 'Approvals', name: 'Tell the approver', description: 'Notifies whoever has to answer a leave, expense, attendance or salary request next.',
     trigger: { key: 'approvals.waiting' },
     steps: [{ action: 'notify', config: { to: ['person:approvers'], title: 'Waiting for your answer: {{record}}', message: 'Asked by {{requesterName}}.' } }],
   },

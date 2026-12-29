@@ -15,16 +15,18 @@ const router = express.Router();
 router.use(protect, restrictTo('superadmin', ...STAFF_ROLES));
 
 // Everything the user may look at: their team's requests, and those that pass their own step.
-async function scopeFor(req) {
+async function scopeFor(req, kind) {
   const filter = { owner: req.companyOwnerId };
-  if (hasFullAccess(req.user) || req.user.role === 'admin') return filter;
+  if (hasFullAccess(req.user)) return filter;
+  const stage = Object.keys(STAGE_ROLE).find((s) => STAGE_ROLE[s] === req.user.role) || 'none';
+  if (kind === 'payroll') return { ...filter, 'steps.stage': stage }; // never for a manager's team, or an admin
+  if (req.user.role === 'admin') return filter;
   const team = await Employee.find({ owner: req.companyOwnerId, manager: req.user._id }).distinct('_id');
-  const stage = Object.keys(STAGE_ROLE).find((s) => STAGE_ROLE[s] === req.user.role);
-  return { ...filter, $or: [{ employee: { $in: team } }, ...(stage ? [{ 'steps.stage': stage }] : [])] };
+  return { ...filter, $or: [{ employee: { $in: team } }, { 'steps.stage': stage }] };
 }
 
 async function load(req, kind, extra, limit) {
-  const query = MODELS[kind].find({ $and: [await scopeFor(req), extra] })
+  const query = MODELS[kind].find({ $and: [await scopeFor(req, kind), extra] })
     .populate({ path: 'employee', select: 'employeeName designation department manager', populate: { path: 'manager', select: 'name' } })
     .populate('steps.by', 'name')
     .sort('-createdAt')
@@ -60,9 +62,9 @@ router.get('/count', async (req, res, next) => {
 
 router.patch('/:kind/:id', async (req, res, next) => {
   try {
-    const { decision, comment } = req.body;
+    const { decision, comment, answer } = req.body;
     if (decision === 'rejected' && !String(comment || '').trim()) return res.status(400).json({ success: false, message: 'Say why, so they know what to change.' });
-    const data = await decide({ kind: req.params.kind, id: req.params.id, owner: req.companyOwnerId, user: req.user, decision, comment: comment || '' });
+    const data = await decide({ kind: req.params.kind, id: req.params.id, owner: req.companyOwnerId, user: req.user, decision, comment: comment || '', answer });
     res.json({ success: true, data });
   } catch (err) { next(err); }
 });

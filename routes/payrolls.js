@@ -1,7 +1,9 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const Payroll = require('../models/Payroll');
+const PayAdjustment = require('../models/PayAdjustment');
 const Employee = require('../models/Employee');
 const PayrollRun = require('../models/PayrollRun');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
@@ -10,33 +12,16 @@ const { SALARY_ROLES } = require('../utils/salaryAccess');
 const { containsText } = require('../utils/query');
 const { isMonthKey } = require('../utils/calendar');
 const { prepareMonth } = require('../utils/accounts/pay');
+const { claim, placeWaiting, release } = require('../utils/accounts/adjustments');
+const { isSignedOff, syncOpenPayrollRuns } = require('../utils/accounts/sheets');
 const { assertOpen } = require('../utils/accounts/periods');
 const { settingsFor } = require('../utils/accounts/settings');
 
 router.use(protect, restrictTo(...SALARY_ROLES), requirePermission('payrolls'));
 
-async function syncOpenPayrollRuns(owner, month, byUserId) {
-  if (!month) return;
-  const setting = await getCurrencySetting(owner);
-  const rate = setting.usdToPkrRate || 280;
-  const payrolls = await Payroll.find({ owner, month }).lean();
-  const grossTotal = payrolls.reduce((sum, p) => sum + toPKR(p.grossSalary || 0, p.currency || 'PKR', rate), 0);
-  const netTotal = payrolls.reduce((sum, p) => sum + toPKR(p.netSalary || 0, p.currency || 'PKR', rate), 0);
-  const deductionsTotal = payrolls.reduce((sum, p) => sum + toPKR(Number(p.deductions || 0) + Number(p.advance || 0) + Number(p.loanDeduction || 0) + Number(p.tax || 0) + Number(p.eobi || 0), p.currency || 'PKR', rate), 0);
-  await PayrollRun.updateMany(
-    { owner, month, status: { $in: ['draft', 'submitted', 'under_review', 'amendment_requested'] } },
-    {
-      $set: { payrolls: payrolls.map((p) => p._id), employeeCount: payrolls.length, grossTotal, netTotal, deductionsTotal, currency: 'PKR', updatedAt: new Date() },
-      $push: { history: { action: 'salary_sheet_synced', by: byUserId, comment: 'Payroll rows changed and salary request totals were refreshed automatically.' } },
-    }
-  );
-}
-
-
 // Once a salary sheet is approved, its amounts are what was signed off. Payment
 // details (status, paid date, method, note) can still change.
 const SIGNED_OFF_FIELDS = ['employee','employeeName','currency','month','baseSalary','allowance','bonus','overtime','deductions','advance','loanDeduction','tax','eobi','eobiEmployer'];
-const isSignedOff = (payrollId, owner) => PayrollRun.exists({ owner, payrolls: payrollId, status: { $in: ['approved', 'paid'] } });
 const LOCKED_MESSAGE = 'This payroll is part of an approved salary sheet. Ask the Super Admin to request an amendment before changing it.';
 
 const findDuplicate = (owner, employee, month, exceptId) => (employee
@@ -75,7 +60,19 @@ router.post('/prepare', async (req, res, next) => {
     if (await PayrollRun.exists({ owner: req.companyOwnerId, month, status: { $in: ['approved', 'paid'] } })) return res.status(409).json({ success: false, message: 'The salary sheet for this month is already approved. Ask for an amendment first.' });
     const chosen = ready.filter((r) => employees.includes(String(r.employee)));
     if (!chosen.length) return res.status(400).json({ success: false, message: 'Choose at least one person.' });
-    await Payroll.create(chosen.map(({ notes, net, ...row }) => ({ ...row, note: notes.join('. ').slice(0, 500), owner: req.companyOwnerId, createdBy: req.user._id })));
+    const rows = chosen.map(({ notes, net, adjustments, ...row }) => ({ ...row, _id: new mongoose.Types.ObjectId(), note: notes.join('. ').slice(0, 500), owner: req.companyOwnerId, createdBy: req.user._id, adjustments }));
+    const ids = rows.map((r) => r._id);
+    try {
+      // Claimed first, so a correction cannot land on two salaries.
+      for (const row of rows) {
+        for (const id of row.adjustments) if (!(await claim(id, row._id))) throw Object.assign(new Error('A correction was just added to another salary. Prepare the salaries again.'), { status: 409 });
+      }
+      await Payroll.create(rows.map(({ adjustments, ...row }) => row));
+    } catch (err) {
+      const saved = await Payroll.find({ _id: { $in: ids } }).distinct('_id');
+      await release({ payroll: { $in: ids, $nin: saved } });
+      throw err;
+    }
     await syncOpenPayrollRuns(req.companyOwnerId, month, req.user._id);
     res.status(201).json({ success: true, data: { added: chosen.length } });
   } catch (err) { next(err); }
@@ -105,11 +102,14 @@ router.post('/', [
       role: req.body.role || employeeDoc?.designation || '',
       department: req.body.department || employeeDoc?.department || '',
       currency: normalizeCurrency(req.body.currency, 'PKR'),
+      arrears: 0,
+      recovery: 0,
     };
     if (!payload.employeeName) return res.status(400).json({ success: false, message: 'Employee name is required.' });
     const payroll = await Payroll.create(payload);
     await syncOpenPayrollRuns(req.companyOwnerId, payroll.month, req.user._id);
-    res.status(201).json({ success: true, data: payroll });
+    await placeWaiting(req.companyOwnerId, payroll.employee, req.user);
+    res.status(201).json({ success: true, data: await Payroll.findById(payroll._id) });
   } catch (err) { next(err); }
 });
 
@@ -135,6 +135,10 @@ router.patch('/:id', async (req, res, next) => {
       return res.status(409).json({ success: false, message: DUPLICATE_MESSAGE });
     }
 
+    if (['employee', 'currency', 'month'].some((k) => payroll.isModified(k)) && await PayAdjustment.exists({ payroll: payroll._id })) {
+      return res.status(409).json({ success: false, message: 'This salary has a correction for an earlier month on it, so its person, month and currency cannot change. Delete it and add it again instead.' });
+    }
+
     await payroll.save();
     if (previousMonth !== payroll.month) await syncOpenPayrollRuns(req.companyOwnerId, previousMonth, req.user._id);
     await syncOpenPayrollRuns(req.companyOwnerId, payroll.month, req.user._id);
@@ -149,6 +153,7 @@ router.delete('/:id', async (req, res, next) => {
     if (found) await assertOpen(req.companyOwnerId, found.month, found.paidDate);
     const payroll = await Payroll.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId });
     if (!payroll) return res.status(404).json({ success: false, message: 'Payroll record not found.' });
+    await release({ payroll: payroll._id }); // they go onto the next salary instead
     await syncOpenPayrollRuns(req.companyOwnerId, payroll.month, req.user._id);
     res.json({ success: true, message: 'Payroll deleted.' });
   } catch (err) { next(err); }

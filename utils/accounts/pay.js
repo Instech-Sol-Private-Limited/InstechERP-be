@@ -1,38 +1,18 @@
 // Works out salaries: attendance, tax, EOBI and repayments. Amounts are whole rupees.
 const Employee = require('../../models/Employee');
 const Journey = require('../../models/Journey');
+const AttendanceCorrection = require('../../models/AttendanceCorrection');
 const LeaveRequest = require('../../models/LeaveRequest');
 const Payroll = require('../../models/Payroll');
 const { todayKey, workingDays } = require('../calendar');
 const { shiftFor, workingDaysOf } = require('../shifts');
 const { monthlyTimesheet } = require('../timesheet');
+const { waitingAdjustments, withAdjustment } = require('./adjustments');
 const { FIELD, loansOf } = require('./loans');
+const { keyOf, monthlyTax, monthsFrom, round, taxYearStart, yearlyTax } = require('./tax');
 
-const round = Math.round;
-const keyOf = (date) => (date ? new Date(date).toISOString().slice(0, 10) : '');
 const lastDayOf = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
 const daysBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / 86400000) + 1;
-
-function yearlyTax(slabs, income) {
-  const slab = [...slabs].sort((a, b) => b.from - a.from).find((s) => income > s.from);
-  return slab ? slab.fixed + ((income - slab.from) * slab.rate) / 100 : 0;
-}
-
-// The tax year runs from July to June.
-const taxYearStart = (month) => `${Number(month.slice(0, 4)) - (month.slice(5) < '07' ? 1 : 0)}-07`;
-const monthsFrom = (a, b) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
-
-// Tax for one month: an equal share of the tax on the regular salary of this tax year, plus the tax that anything
-// out of the ordinary (`extra`, which can be negative) adds or saves. `until` is the last month worked, if they leave.
-function monthlyTax(settings, { regular, extra = 0, month, joined = '', until }) {
-  if (!settings.salaryTax) return 0;
-  const start = taxYearStart(month);
-  const first = joined.slice(0, 7) > start ? joined.slice(0, 7) : start;
-  const months = until ? monthsFrom(first, until) + 1 : 12 - monthsFrom(start, first);
-  const year = regular * Math.max(months, 1);
-  const base = yearlyTax(settings.taxSlabs, year);
-  return Math.max(0, round(base / Math.max(months, 1) + yearlyTax(settings.taxSlabs, Math.max(year + extra, 0)) - base));
-}
 
 const eobiOf = (settings) => (settings.eobi ? { eobi: round((settings.eobiWage * settings.eobiEmployee) / 100), eobiEmployer: round((settings.eobiWage * settings.eobiEmployer) / 100) } : { eobi: 0, eobiEmployer: 0 });
 
@@ -55,11 +35,13 @@ async function daysOff(employee, month, until = lastDayOf(month)) {
 // The salaries still missing for a month, ready to be saved. Nothing is written here.
 async function prepareMonth(owner, month, settings, { cutAbsence = true } = {}) {
   const [start, end] = [`${month}-01`, lastDayOf(month)];
-  const [employees, rows, leaving, loans] = await Promise.all([
+  const [employees, rows, leaving, loans, adjustments, asked] = await Promise.all([
     Employee.find({ owner, status: 'active' }).sort('employeeName').lean(),
     Payroll.find({ owner, month }).select('employee').lean(),
     Journey.find({ owner, kind: 'offboarding', status: 'active', date: { $gte: start, $lte: end } }).select('employee date').lean(),
     loansOf(owner, { planned: true, exceptMonth: month }),
+    waitingAdjustments({ owner, currency: 'PKR', month: { $lte: month } }),
+    AttendanceCorrection.find({ owner, status: 'pending', date: { $gte: start, $lte: end } }).select('employee').lean(),
   ]);
   const has = new Set(rows.map((r) => String(r.employee)));
   const leaves = new Map(leaving.map((j) => [String(j.employee), j.date]));
@@ -87,19 +69,35 @@ async function prepareMonth(owner, month, settings, { cutAbsence = true } = {}) 
     if (off.summary.noRecordDays) notes.push(`${off.summary.noRecordDays} working ${off.summary.noRecordDays === 1 ? 'day has' : 'days have'} no attendance record and ${off.summary.noRecordDays === 1 ? 'is' : 'are'} paid`);
     if (month >= todayKey().slice(0, 7)) notes.push('The month is not over yet');
 
+    if (off.summary.correctedDays) notes.push(`${off.summary.correctedDays} attendance ${off.summary.correctedDays === 1 ? 'day was' : 'days were'} corrected`);
+    const open = asked.filter((c) => String(c.employee) === String(e._id)).length;
+    if (open) notes.push(`${open} attendance ${open === 1 ? 'correction is' : 'corrections are'} still waiting for an answer`);
+
     const earned = baseSalary - deductions;
     const tax = monthlyTax(settings, { regular: e.basicSalary, extra: earned - e.basicSalary, month, joined });
     const { eobi, eobiEmployer } = eobiOf(settings);
-    const row = { ...person, month, currency: 'PKR', workingDays: off.workingDays, presentDays: off.summary.workedDays, paidLeaves: Math.max(off.summary.leaveDays - off.unpaid, 0), unpaidLeaves: off.unpaid, absentDays: off.absent, lateDays: off.summary.lateDays, baseSalary, deductions, tax: Math.min(tax, earned), eobi: 0, eobiEmployer, advance: 0, loanDeduction: 0 };
+    const row = { ...person, month, currency: 'PKR', workingDays: off.workingDays, presentDays: off.summary.workedDays, paidLeaves: Math.max(off.summary.leaveDays - off.unpaid, 0), unpaidLeaves: off.unpaid, absentDays: off.absent, lateDays: off.summary.lateDays, baseSalary, deductions, tax: Math.min(tax, earned), eobi: 0, eobiEmployer, advance: 0, loanDeduction: 0, arrears: 0, recovery: 0 };
+    const used = [];
     let left = earned - row.tax;
     row.eobi = Math.min(eobi, left);
     left -= row.eobi;
+    for (const a of adjustments.filter((x) => String(x.employee) === String(e._id))) {
+      const change = withAdjustment(row, a, { settings, employee: e });
+      if (!change) {
+        notes.push(`Rs ${a.amount.toLocaleString('en-US')} to take back for ${a.month} is more than this salary, so it waits`);
+        continue;
+      }
+      left += (a.side === 'add' ? a.amount : -a.amount) - (change.tax - row.tax);
+      Object.assign(row, change);
+      used.push(a._id);
+      notes.push(`${a.side === 'add' ? 'Added' : 'Taken back'} for ${a.month}: Rs ${a.amount.toLocaleString('en-US')}`);
+    }
     for (const loan of loans.filter((l) => String(l.employee) === String(e._id) && l.startMonth <= month && l.left > 0)) {
       const part = Math.min(loan.instalment, loan.left, left);
       row[FIELD[loan.kind]] += part;
       left -= part;
     }
-    ready.push({ ...row, net: left, notes });
+    ready.push({ ...row, net: left, notes, adjustments: used });
   }));
   const byName = (a, b) => a.employeeName.localeCompare(b.employeeName);
   return { ready: ready.sort(byName), skipped: skipped.sort(byName) };

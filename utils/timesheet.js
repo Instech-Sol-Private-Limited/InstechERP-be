@@ -9,7 +9,7 @@ const WORKED = ['present', 'late', 'half_day'];
 async function monthlyTimesheet(employee, month) {
   const [shift, rows] = await Promise.all([
     shiftFor(employee),
-    Attendance.find({ employee: employee._id, date: { $gte: `${month}-01`, $lte: `${month}-31` } }).select('date status checkIn checkOut lateMinutes note').lean(),
+    Attendance.find({ employee: employee._id, date: { $gte: `${month}-01`, $lte: `${month}-31` } }).select('date status checkIn checkOut lateMinutes note correction').lean(),
   ]);
   const today = shiftMoment(shift).date;
   const [year, number] = month.split('-').map(Number);
@@ -35,6 +35,7 @@ async function monthlyTimesheet(employee, month) {
       lateMinutes: row?.lateMinutes || 0,
       missingCheckOut: !!row?.checkIn && !row.checkOut && date < today,
       note: row?.note || '',
+      corrected: !!row?.correction,
     });
   }
 
@@ -46,6 +47,7 @@ async function monthlyTimesheet(employee, month) {
     leaveDays: count('leave'),
     absentDays: count('absent'),
     noRecordDays: count('no_record'),
+    correctedDays: days.filter((d) => d.corrected).length,
     missingCheckOuts: days.filter((d) => d.missingCheckOut).length,
     workedMinutes: days.reduce((sum, d) => sum + d.minutes, 0),
     lateMinutes: days.reduce((sum, d) => sum + d.lateMinutes, 0),

@@ -12,9 +12,11 @@ const attendanceSchema = new mongoose.Schema(
     checkOut: { type: Date, default: null },
     lateMinutes: { type: Number, default: 0, min: 0 },
     // Who decided the status. A day set by HR is never changed by the attendance device.
-    source: { type: String, enum: ['portal', 'device', 'hr'], default: 'portal' },
+    source: { type: String, enum: ['portal', 'device', 'hr', 'correction'], default: 'portal' },
     note: { type: String, trim: true, maxlength: 300, default: '' },
     leaveRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'LeaveRequest', default: null },
+    // The approved correction behind these times. The device no longer changes the day.
+    correction: { type: mongoose.Schema.Types.ObjectId, ref: 'AttendanceCorrection', default: null },
     markedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true }

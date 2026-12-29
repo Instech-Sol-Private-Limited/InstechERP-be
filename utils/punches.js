@@ -12,6 +12,7 @@ async function saveDay(employee, shift, date, times) {
   const last = times[times.length - 1];
   const checkOut = last - first > REPEAT ? last : null;
   const row = (await Attendance.findOne({ employee: employee._id, date })) || new Attendance({ owner: employee.owner, employee: employee._id, date, source: 'device' });
+  if (row.correction) return; // an approved correction stays as it was approved
   // Keep a wider time that is already there, such as a portal check-in from before the device was used.
   if (!row.checkIn || first < row.checkIn) row.checkIn = first;
   if (checkOut && (!row.checkOut || checkOut > row.checkOut)) row.checkOut = checkOut;

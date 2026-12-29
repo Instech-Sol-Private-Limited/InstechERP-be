@@ -10,6 +10,7 @@ const { workingDays } = require('../calendar');
 const { shiftFor, workingDaysOf } = require('../shifts');
 const { closeIfDone } = require('../hr/journeys');
 const { SETTLEMENT_STEPS } = require('../hr/journeySteps');
+const { waitingAdjustments } = require('./adjustments');
 const { loansOf } = require('./loans');
 const { daysBetween, daysOff, eobiOf, keyOf, lastDayOf, monthlyTax, monthsFrom, round, taxYearStart, yearlyTax } = require('./pay');
 const { monthName } = require('./periods');
@@ -30,9 +31,9 @@ async function lastTax({ settings, employee, month, joined, salary, taxable, inS
   if (!settings.salaryTax || taxable <= 0) return 0;
   const start = taxYearStart(month);
   const first = joined > `${start}-01` ? joined.slice(0, 7) : start;
-  const rows = await Payroll.find({ employee: employee._id, currency: 'PKR', month: { $gte: first, $lte: month } }).select('month grossSalary deductions tax').lean();
+  const rows = await Payroll.find({ employee: employee._id, currency: 'PKR', month: { $gte: first, $lte: month } }).select('month grossSalary deductions recovery tax').lean();
   if (new Set(rows.map((r) => r.month)).size === monthsFrom(first, month) + (inSheet ? 1 : 0)) {
-    const earned = rows.reduce((s, r) => s + r.grossSalary - (r.deductions || 0), 0);
+    const earned = rows.reduce((s, r) => s + r.grossSalary - (r.deductions || 0) - (r.recovery || 0), 0);
     const taken = rows.reduce((s, r) => s + (r.tax || 0), 0);
     const due = round(yearlyTax(settings.taxSlabs, earned + taxable) - taken);
     if (due < 0) hints.push(`About ${money(-due)} more tax was taken this tax year than is due, because it was worked out for a full year. They can claim it in their tax return.`);
@@ -121,6 +122,13 @@ async function calculate(journey, settings) {
     }
   }
 
+  // Corrections of earlier salaries that never reached one
+  const corrections = await waitingAdjustments({ owner, employee: employee._id, currency: 'PKR' });
+  corrections.forEach((c) => {
+    add('other', c.side, c.side === 'add' ? `Correction for ${monthName(c.month)}` : `Paid too much in ${monthName(c.month)}`, c.amount);
+    taxable += c.side === 'add' ? c.amount : -c.amount;
+  });
+
   // What they owe
   const loans = await loansOf(owner, { employees: [employee._id], planned: true });
   loans.filter((l) => l.left > 0).forEach((l) => add('loan', 'take', l.kind === 'loan' ? 'Loan still to repay' : 'Advance still to repay', l.left, `${money(l.repaid)} of ${money(l.amount)} repaid`));
@@ -136,7 +144,7 @@ async function calculate(journey, settings) {
   const unpaid = await Expense.countDocuments({ _id: { $in: requests.map((r) => r.expense) }, status: 'pending' });
   if (unpaid) hints.push(`${count(unpaid, 'approved expense claim')} still to pay. Pay ${unpaid === 1 ? 'it' : 'them'} under Bills, not here.`);
 
-  return { employee: employee._id, employeeName: employee.employeeName, designation: employee.designation, lastDay, basicSalary: salary, lines, hints, eobiEmployer };
+  return { employee: employee._id, employeeName: employee.employeeName, designation: employee.designation, lastDay, basicSalary: salary, lines, hints, eobiEmployer, adjustments: corrections.map((c) => c._id) };
 }
 
 // Ticks the matching step on the offboarding list, unless somebody changed or removed it.

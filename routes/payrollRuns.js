@@ -8,6 +8,7 @@ const { SALARY_ROLES } = require('../utils/salaryAccess');
 const { hasFullAccess } = require('../utils/roles');
 const { payrollEvent } = require('../utils/recordEvents');
 const { assertOpen } = require('../utils/accounts/periods');
+const { takenOff } = require('../utils/accounts/sheets');
 const { readAccount } = require('../utils/accounts/ledger');
 const { todayKey } = require('../utils/calendar');
 const { getCurrencySetting, toPKR } = require('../utils/currency');
@@ -29,7 +30,7 @@ async function calculateMonth(owner, month, payrollIds) {
     employeeCount: payrolls.length,
     grossTotal: payrolls.reduce((s, p) => s + toPKR(p.grossSalary || 0, p.currency || 'PKR', rate), 0),
     netTotal: payrolls.reduce((s, p) => s + toPKR(p.netSalary || 0, p.currency || 'PKR', rate), 0),
-    deductionsTotal: payrolls.reduce((s, p) => s + toPKR(Number(p.deductions || 0) + Number(p.advance || 0) + Number(p.loanDeduction || 0) + Number(p.tax || 0) + Number(p.eobi || 0), p.currency || 'PKR', rate), 0),
+    deductionsTotal: payrolls.reduce((s, p) => s + toPKR(takenOff(p), p.currency || 'PKR', rate), 0),
     rate,
   };
 }

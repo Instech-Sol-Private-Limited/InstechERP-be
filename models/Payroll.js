@@ -24,6 +24,9 @@ const payrollSchema = new mongoose.Schema(
     loanDeduction: { type: Number, default: 0, min: 0 },
     tax: { type: Number, default: 0, min: 0 },
     eobi: { type: Number, default: 0, min: 0 }, // the employee's share
+    // Corrections of earlier months (models/PayAdjustment.js). Only the ERP writes these two.
+    arrears: { type: Number, default: 0, min: 0 },
+    recovery: { type: Number, default: 0, min: 0 },
     eobiEmployer: { type: Number, default: 0, min: 0 }, // paid by the company on top
     grossSalary: { type: Number, default: 0, min: 0 },
     netSalary: { type: Number, default: 0, min: 0 },
@@ -39,8 +42,8 @@ const payrollSchema = new mongoose.Schema(
 );
 
 function calculatePayroll(target) {
-  const gross = Number(target.baseSalary || 0) + Number(target.allowance || 0) + Number(target.bonus || 0) + Number(target.overtime || 0);
-  const totalDeductions = Number(target.deductions || 0) + Number(target.advance || 0) + Number(target.loanDeduction || 0) + Number(target.tax || 0) + Number(target.eobi || 0);
+  const gross = Number(target.baseSalary || 0) + Number(target.allowance || 0) + Number(target.bonus || 0) + Number(target.overtime || 0) + Number(target.arrears || 0);
+  const totalDeductions = Number(target.deductions || 0) + Number(target.advance || 0) + Number(target.loanDeduction || 0) + Number(target.tax || 0) + Number(target.eobi || 0) + Number(target.recovery || 0);
   target.grossSalary = Math.max(gross, 0);
   target.netSalary = Math.max(gross - totalDeductions, 0);
   if (target.status === 'paid' && !target.paidDate) target.paidDate = new Date();
@@ -50,7 +53,7 @@ payrollSchema.pre('save', function (next) { calculatePayroll(this); next(); });
 payrollSchema.pre('findOneAndUpdate', async function (next) {
   const update = this.getUpdate() || {};
   const patch = update.$set ? { ...update.$set } : { ...update };
-  const fields = ['baseSalary','allowance','bonus','overtime','deductions','advance','loanDeduction','tax','eobi','status','paidDate'];
+  const fields = ['baseSalary','allowance','bonus','overtime','deductions','advance','loanDeduction','tax','eobi','arrears','recovery','status','paidDate'];
   if (fields.some((f) => patch[f] !== undefined)) {
     const existing = await this.model.findOne(this.getQuery()).lean();
     const merged = { ...(existing || {}), ...patch };
