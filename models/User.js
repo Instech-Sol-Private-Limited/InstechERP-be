@@ -20,9 +20,11 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: [true, 'Password is required'], minlength: [6, 'Password must be at least 6 characters'], select: false },
     currency: { type: String, default: 'USD', enum: ['USD', 'EUR', 'GBP', 'PKR', 'INR', 'CAD', 'AUD'] },
     avatar: { type: String, default: null },
-    role: { type: String, enum: ['superadmin', 'admin', 'hr', 'project_manager'], default: 'admin' },
+    role: { type: String, enum: ['superadmin', 'admin', 'hr', 'project_manager', 'employee'], default: 'admin' },
     permissions: { type: permissionSchema, default: () => ({}) },
     status: { type: String, enum: ['active', 'disabled'], default: 'active' },
+    // Set for the employee role: the HR record this login belongs to.
+    employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },
     companyOwner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
@@ -38,6 +40,9 @@ userSchema.pre('validate', function (next) {
   }
   if (this.role === 'project_manager') {
     this.permissions = { projects: true, payments: false, expenses: false, payrolls: false, employees: true, users: false, reports: true, resources: true, timeLogs: true };
+  }
+  if (this.role === 'employee') {
+    this.permissions = { projects: false, payments: false, expenses: false, payrolls: false, employees: false, users: false, reports: false, resources: false, timeLogs: false };
   }
   if (this.role === 'admin') {
     const hasCustomPermissions = this.permissions && Object.keys(this.permissions.toObject ? this.permissions.toObject() : this.permissions).some((key) => this.permissions[key] === true);
@@ -63,5 +68,6 @@ userSchema.methods.toJSON = function () {
 };
 
 userSchema.index({ companyOwner: 1 });
+userSchema.index({ employee: 1 });
 
 module.exports = mongoose.model('User', userSchema);

@@ -1,0 +1,114 @@
+// Employee self-service. Everything here is limited to the signed-in employee's own
+// records, and no salary, bank or project pricing data is returned.
+const express = require('express');
+const router = express.Router();
+const Employee = require('../models/Employee');
+const Attendance = require('../models/Attendance');
+const LeaveRequest = require('../models/LeaveRequest');
+const ProjectAssignment = require('../models/ProjectAssignment');
+const TimeLog = require('../models/TimeLog');
+const { protect, restrictTo } = require('../middleware/auth');
+const { todayKey, isDateKey, isMonthKey, workingDays } = require('../utils/calendar');
+
+router.use(protect, restrictTo('employee'));
+
+const mine = (req) => ({ owner: req.companyOwnerId, employee: req.user.employee });
+const PROJECT_FIELDS = 'name status priority deadline deliveryStage completionPercent';
+
+router.get('/', async (req, res, next) => {
+  try {
+    const today = todayKey();
+    const [profile, attendanceToday, pendingLeaves, approvedLeaves, assignments] = await Promise.all([
+      Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('employeeName email contactNumber designation department supervisor workLocation dateOfJoining').lean(),
+      Attendance.findOne({ ...mine(req), date: today }).lean(),
+      LeaveRequest.countDocuments({ ...mine(req), status: 'pending' }),
+      LeaveRequest.find({ ...mine(req), status: 'approved', startDate: { $gte: `${today.slice(0, 4)}-01-01`, $lte: `${today.slice(0, 4)}-12-31` } }).select('type days').lean(),
+      ProjectAssignment.countDocuments({ ...mine(req), status: 'active' }),
+    ]);
+    const leaveDaysByType = {};
+    approvedLeaves.forEach((l) => { leaveDaysByType[l.type] = (leaveDaysByType[l.type] || 0) + l.days; });
+    res.json({
+      success: true,
+      data: { today, profile, attendanceToday, pendingLeaves, leaveDaysThisYear: approvedLeaves.reduce((s, l) => s + l.days, 0), leaveDaysByType, activeAssignments: assignments },
+    });
+  } catch (err) { next(err); }
+});
+
+router.get('/attendance', async (req, res, next) => {
+  try {
+    const month = req.query.month || todayKey().slice(0, 7);
+    if (!isMonthKey(month)) return res.status(400).json({ success: false, message: 'Month must be YYYY-MM.' });
+    const rows = await Attendance.find({ ...mine(req), date: { $gte: `${month}-01`, $lte: `${month}-31` } }).select('date status checkIn checkOut note').sort('-date').lean();
+    res.json({ success: true, data: rows });
+  } catch (err) { next(err); }
+});
+
+router.post('/attendance/check-in', async (req, res, next) => {
+  try {
+    const date = todayKey();
+    const existing = await Attendance.findOne({ ...mine(req), date });
+    if (existing?.checkIn) return res.status(409).json({ success: false, message: 'You have already checked in today.' });
+    if (existing) return res.status(409).json({ success: false, message: `HR has already marked you as ${existing.status.replace('_', ' ')} today. Please contact HR.` });
+    const row = await Attendance.create({ ...mine(req), date, status: 'present', checkIn: new Date(), markedBy: req.user._id });
+    res.status(201).json({ success: true, data: row });
+  } catch (err) {
+    if (err.code === 11000) return res.status(409).json({ success: false, message: 'You have already checked in today.' });
+    next(err);
+  }
+});
+
+router.post('/attendance/check-out', async (req, res, next) => {
+  try {
+    // The latest open check-in, so a shift that passes midnight can still be closed.
+    const row = await Attendance.findOne({ ...mine(req), checkIn: { $gte: new Date(Date.now() - 18 * 60 * 60 * 1000) }, checkOut: null }).sort('-date');
+    if (!row) return res.status(409).json({ success: false, message: 'There is no open check-in to close.' });
+    row.checkOut = new Date();
+    await row.save();
+    res.json({ success: true, data: row });
+  } catch (err) { next(err); }
+});
+
+router.get('/leaves', async (req, res, next) => {
+  try {
+    const leaves = await LeaveRequest.find(mine(req)).populate('reviewedBy', 'name').sort('-startDate').lean();
+    res.json({ success: true, data: leaves });
+  } catch (err) { next(err); }
+});
+
+router.post('/leaves', async (req, res, next) => {
+  try {
+    const { type, startDate, endDate, reason } = req.body;
+    if (!isDateKey(startDate) || !isDateKey(endDate)) return res.status(400).json({ success: false, message: 'Start and end date are required.' });
+    if (endDate < startDate) return res.status(400).json({ success: false, message: 'End date cannot be before start date.' });
+    if (new Date(endDate) - new Date(startDate) > 366 * 86400000) return res.status(400).json({ success: false, message: 'A leave request cannot be longer than a year.' });
+    const days = workingDays(startDate, endDate).length;
+    if (!days) return res.status(400).json({ success: false, message: 'These dates have no working days.' });
+    const overlap = await LeaveRequest.exists({ ...mine(req), status: { $in: ['pending', 'approved'] }, startDate: { $lte: endDate }, endDate: { $gte: startDate } });
+    if (overlap) return res.status(409).json({ success: false, message: 'You already have a leave request for some of these dates.' });
+    const leave = await LeaveRequest.create({ ...mine(req), type, startDate, endDate, days, reason });
+    res.status(201).json({ success: true, data: leave });
+  } catch (err) { next(err); }
+});
+
+router.patch('/leaves/:id/cancel', async (req, res, next) => {
+  try {
+    const leave = await LeaveRequest.findOne({ _id: req.params.id, ...mine(req) });
+    if (!leave) return res.status(404).json({ success: false, message: 'Leave request not found.' });
+    if (leave.status !== 'pending') return res.status(409).json({ success: false, message: 'Only pending requests can be cancelled. Please contact HR.' });
+    leave.status = 'cancelled';
+    await leave.save();
+    res.json({ success: true, data: leave });
+  } catch (err) { next(err); }
+});
+
+router.get('/work', async (req, res, next) => {
+  try {
+    const [assignments, logs] = await Promise.all([
+      ProjectAssignment.find(mine(req)).select('project roleTitle allocationPercent status startDate endDate').populate('project', PROJECT_FIELDS).sort('-createdAt').lean(),
+      TimeLog.find(mine(req)).select('project date hours taskTitle taskDetails status').populate('project', 'name').sort('-date -createdAt').limit(50).lean(),
+    ]);
+    res.json({ success: true, data: { assignments: assignments.filter((a) => a.project), logs } });
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

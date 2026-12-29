@@ -40,6 +40,7 @@ router.patch('/:id', [
     if (!errors.isEmpty()) return res.status(400).json({ success: false, message: errors.array()[0].msg, errors: errors.array() });
     const target = await User.findOne({ _id: req.params.id, $or: [{ companyOwner: req.user._id }, { createdBy: req.user._id }] });
     if (!target) return res.status(404).json({ success: false, message: 'User not found or cannot be edited.' });
+    if (target.role === 'employee' && req.body.role && req.body.role !== 'employee') return res.status(400).json({ success: false, message: 'Create a separate staff account instead of changing an employee login.' });
     const allowed = ['name','currency','role','permissions','status'];
     allowed.forEach((k) => { if (req.body[k] !== undefined) target[k] = req.body[k]; });
     if (target.isModified('role') && req.body.permissions === undefined) target.permissions = {}; // fall back to the new role's defaults

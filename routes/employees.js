@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const Employee = require('../models/Employee');
+const User = require('../models/User');
+const Attendance = require('../models/Attendance');
+const LeaveRequest = require('../models/LeaveRequest');
 const { protect, requirePermission } = require('../middleware/auth');
 const { containsText } = require('../utils/query');
 
@@ -23,7 +26,10 @@ router.get('/', async (req, res, next) => {
     const query = Employee.find(filter).sort(sort).lean();
     if (req.user.role === 'project_manager') query.select(DIRECTORY_FIELDS);
     const employees = await query;
-    res.json({ success: true, data: employees });
+    if (req.user.role === 'project_manager') return res.json({ success: true, data: employees });
+    const logins = await User.find({ role: 'employee', employee: { $in: employees.map((e) => e._id) } }).select('employee email status').lean();
+    const loginFor = Object.fromEntries(logins.map((l) => [String(l.employee), { email: l.email, status: l.status }]));
+    res.json({ success: true, data: employees.map((e) => ({ ...e, portalAccount: loginFor[e._id] || null })) });
   } catch (err) { next(err); }
 });
 
@@ -47,10 +53,46 @@ router.patch('/:id', blockProjectManagers, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Create the employee's portal login, or change its password or status.
+router.put('/:id/portal-account', blockProjectManagers, [
+  body('email').optional().isEmail().withMessage('Valid email is required').normalizeEmail(),
+  body('password').optional().isString().isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
+  body('status').optional().isIn(['active', 'disabled']),
+], async (req, res, next) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ success: false, message: errors.array()[0].msg, errors: errors.array() });
+    const employee = await Employee.findOne({ _id: req.params.id, owner: req.companyOwnerId });
+    if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
+
+    const { email, password, status } = req.body;
+    let account = await User.findOne({ role: 'employee', employee: employee._id });
+    const created = !account;
+    if (!account) {
+      if (!email || !password) return res.status(400).json({ success: false, message: 'Email and password are required.' });
+      if (employee.status !== 'active') return res.status(409).json({ success: false, message: 'Only active employees can have portal access.' });
+      account = new User({ name: employee.employeeName.slice(0, 60), role: 'employee', employee: employee._id, companyOwner: req.companyOwnerId, createdBy: req.user._id });
+    }
+    if (email && email !== account.email) {
+      if (await User.exists({ email })) return res.status(409).json({ success: false, message: 'This email already has an account.' });
+      account.email = email;
+    }
+    if (password) account.password = password;
+    if (status) account.status = status;
+    await account.save();
+    res.status(created ? 201 : 200).json({ success: true, data: { email: account.email, status: account.status } });
+  } catch (err) { next(err); }
+});
+
 router.delete('/:id', blockProjectManagers, async (req, res, next) => {
   try {
     const employee = await Employee.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId });
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
+    await Promise.all([
+      User.deleteMany({ role: 'employee', employee: employee._id }),
+      Attendance.deleteMany({ employee: employee._id }),
+      LeaveRequest.deleteMany({ employee: employee._id }),
+    ]);
     res.json({ success: true, message: 'Employee deleted.' });
   } catch (err) { next(err); }
 });
