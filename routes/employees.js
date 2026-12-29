@@ -5,6 +5,7 @@ const Employee = require('../models/Employee');
 const User = require('../models/User');
 const Attendance = require('../models/Attendance');
 const LeaveRequest = require('../models/LeaveRequest');
+const Shift = require('../models/Shift');
 const { protect, requirePermission } = require('../middleware/auth');
 const { containsText } = require('../utils/query');
 
@@ -16,6 +17,16 @@ const blockProjectManagers = (req, res, next) => {
 };
 
 router.use(protect, requirePermission('employees'));
+
+// An empty shift means the company default.
+const checkShift = async (req, res, next) => {
+  try {
+    if (req.body.shift === undefined) return next();
+    req.body.shift = req.body.shift || null;
+    if (req.body.shift && !(await Shift.exists({ _id: req.body.shift, owner: req.companyOwnerId }))) return res.status(404).json({ success: false, message: 'Shift not found.' });
+    next();
+  } catch (err) { next(err); }
+};
 
 router.get('/', async (req, res, next) => {
   try {
@@ -33,7 +44,7 @@ router.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', blockProjectManagers, [body('employeeName').trim().notEmpty().withMessage('Employee name is required')], async (req, res, next) => {
+router.post('/', blockProjectManagers, checkShift, [body('employeeName').trim().notEmpty().withMessage('Employee name is required')], async (req, res, next) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
@@ -42,9 +53,9 @@ router.post('/', blockProjectManagers, [body('employeeName').trim().notEmpty().w
   } catch (err) { next(err); }
 });
 
-router.patch('/:id', blockProjectManagers, async (req, res, next) => {
+router.patch('/:id', blockProjectManagers, checkShift, async (req, res, next) => {
   try {
-    const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','workLocation','dateOfJoining','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes'];
+    const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','workLocation','dateOfJoining','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes'];
     const updates = {};
     allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
     const employee = await Employee.findOneAndUpdate({ _id: req.params.id, owner: req.companyOwnerId }, updates, { new: true, runValidators: true });

@@ -10,6 +10,7 @@ const attendanceSchema = new mongoose.Schema(
     status: { type: String, enum: ['present', 'late', 'half_day', 'absent', 'leave'], default: 'present' },
     checkIn: { type: Date, default: null },
     checkOut: { type: Date, default: null },
+    lateMinutes: { type: Number, default: 0, min: 0 },
     note: { type: String, trim: true, maxlength: 300, default: '' },
     leaveRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'LeaveRequest', default: null },
     markedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

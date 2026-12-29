@@ -7,7 +7,7 @@ const leaveRequestSchema = new mongoose.Schema(
     type: { type: String, enum: ['annual', 'sick', 'casual', 'unpaid', 'other'], required: true },
     startDate: { type: String, required: true },
     endDate: { type: String, required: true },
-    days: { type: Number, required: true, min: 1 }, // working days, Monday to Friday
+    days: { type: Number, required: true, min: 1 }, // working days of the employee's shift
     reason: { type: String, trim: true, maxlength: 500, default: '' },
     status: { type: String, enum: ['pending', 'approved', 'rejected', 'cancelled'], default: 'pending' },
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

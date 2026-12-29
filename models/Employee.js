@@ -15,6 +15,7 @@ const employeeSchema = new mongoose.Schema(
     bankName: { type: String, trim: true, default: '' },
     bankAccountNumber: { type: String, trim: true, default: '' },
     bankAccountTitle: { type: String, trim: true, default: '' },
+    shift: { type: mongoose.Schema.Types.ObjectId, ref: 'Shift', default: null }, // null = company default
     basicSalary: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ['active', 'inactive', 'terminated'], default: 'active' },
     notes: { type: String, trim: true, default: '' },

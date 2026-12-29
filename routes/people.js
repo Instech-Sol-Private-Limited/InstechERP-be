@@ -4,6 +4,7 @@ const Attendance = require('../models/Attendance');
 const Employee = require('../models/Employee');
 const LeaveRequest = require('../models/LeaveRequest');
 const { protect, restrictTo, requirePermission } = require('../middleware/auth');
+const { shiftFor, workingDaysOf } = require('../utils/shifts');
 const { todayKey, isDateKey, isMonthKey, workingDays } = require('../utils/calendar');
 
 const attendance = express.Router();
@@ -41,6 +42,7 @@ attendance.put('/', async (req, res, next) => {
     if (status !== undefined) row.status = status;
     if (note !== undefined) row.note = note;
     if (row.status !== 'leave') row.leaveRequest = null;
+    if (row.status !== 'late') row.lateMinutes = 0;
     row.markedBy = req.user._id;
     await row.save();
     res.json({ success: true, data: row });
@@ -65,6 +67,14 @@ leaves.patch('/:id/review', async (req, res, next) => {
     const leave = await LeaveRequest.findOne({ _id: req.params.id, owner: req.companyOwnerId });
     if (!leave) return res.status(404).json({ success: false, message: 'Leave request not found.' });
     if (leave.status === 'cancelled') return res.status(409).json({ success: false, message: 'The employee cancelled this request.' });
+    let days = [];
+    if (status === 'approved') {
+      // Counted again, because the shift may have changed since the request was made.
+      const employee = await Employee.findOne({ _id: leave.employee, owner: req.companyOwnerId }).select('owner shift').lean();
+      days = workingDays(leave.startDate, leave.endDate, workingDaysOf(await shiftFor(employee)));
+      if (!days.length) return res.status(409).json({ success: false, message: 'None of these dates are working days on the employee\'s current shift.' });
+      leave.days = days.length;
+    }
     leave.status = status;
     leave.reviewComment = comment || '';
     leave.reviewedBy = req.user._id;
@@ -73,7 +83,6 @@ leaves.patch('/:id/review', async (req, res, next) => {
 
     // Show approved leave in attendance, without touching days that are already recorded.
     if (status === 'approved') {
-      const days = workingDays(leave.startDate, leave.endDate);
       const recorded = new Set((await Attendance.find({ employee: leave.employee, date: { $in: days } }).select('date').lean()).map((a) => a.date));
       const rows = days.filter((date) => !recorded.has(date)).map((date) => ({ owner: leave.owner, employee: leave.employee, date, status: 'leave', leaveRequest: leave._id, markedBy: req.user._id }));
       if (rows.length) await Attendance.insertMany(rows);
