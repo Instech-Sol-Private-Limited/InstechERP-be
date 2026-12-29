@@ -3,7 +3,7 @@ const express = require('express');
 const CodeReview = require('../../models/CodeReview');
 const ProjectTask = require('../../models/ProjectTask');
 const { protect } = require('../../middleware/auth');
-const { area, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
+const { area, can, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
 const { reviewEvent } = require('../../utils/development/events');
 const { isLate, lastRound, newRound } = require('../../utils/development/reviews');
 const { reviewersIn } = require('../../utils/development/team');
@@ -29,6 +29,7 @@ router.get('/', route(async (req) => {
   ]);
   return {
     projects: projects.filter((p) => p.status === 'active').map(slim),
+    canAsk: can(req, 'reviews'),
     reviewers,
     tasks,
     reviews: rows.filter((r) => r.project).map((r) => {
