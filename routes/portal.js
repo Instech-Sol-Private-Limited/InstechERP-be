@@ -1,5 +1,5 @@
 // Employee self-service. Everything here is limited to the signed-in employee's own
-// records, and no salary, bank or project pricing data is returned.
+// records. Pay is only returned by portalRequests.js, for their own approved salaries.
 const express = require('express');
 const router = express.Router();
 const Employee = require('../models/Employee');
@@ -134,6 +134,7 @@ router.patch('/leaves/:id/cancel', async (req, res, next) => {
 });
 
 router.use('/work', require('./portalWork'));
+router.use('/', require('./portalRequests'));
 
 // Only the months the manager chose to share.
 router.get('/performance', async (req, res, next) => {

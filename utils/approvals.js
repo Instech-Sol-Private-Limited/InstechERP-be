@@ -1,39 +1,47 @@
-// Leave and expense requests move through their steps here, one step at a time.
+// Leave, expense, attendance and payroll requests move through their steps here, one step at a time.
 const ApprovalFlow = require('../models/ApprovalFlow');
 const Attendance = require('../models/Attendance');
+const AttendanceCorrection = require('../models/AttendanceCorrection');
 const Employee = require('../models/Employee');
 const Expense = require('../models/Expense');
 const ExpenseRequest = require('../models/ExpenseRequest');
 const LeaveRequest = require('../models/LeaveRequest');
-const { STAGES, DEFAULT_FLOW, STAGE_ROLE } = require('./approvalStages');
+const PayAdjustment = require('../models/PayAdjustment');
+const PayrollRequest = require('../models/PayrollRequest');
+const { STAGES, DEFAULT_FLOW, KINDS, STAGE_ROLE } = require('./approvalStages');
 const { MANAGER_ROLES, hasFullAccess } = require('./roles');
 const { shiftFor, workingDaysOf } = require('./shifts');
 const { recordPunches } = require('./punches');
+const { applyCorrection, undoCorrection } = require('./corrections');
+const { place, readAmount } = require('./accounts/adjustments');
 const { workingDays } = require('./calendar');
 const { requestEvent, waitingEvent } = require('./recordEvents');
+const { tellEmployees } = require('./notify');
 
-const MODELS = { leave: LeaveRequest, expense: ExpenseRequest };
+const MODELS = { leave: LeaveRequest, expense: ExpenseRequest, attendance: AttendanceCorrection, payroll: PayrollRequest };
 const same = (a, b) => !!a && !!b && String(a._id || a) === String(b._id || b);
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 async function flowFor(owner) {
   const flow = await ApprovalFlow.findOne({ owner }).lean();
-  return { leave: flow?.leave || DEFAULT_FLOW.leave, expense: flow?.expense || DEFAULT_FLOW.expense };
+  return Object.fromEntries(KINDS.map((kind) => [kind, flow?.[kind]?.length ? flow[kind] : DEFAULT_FLOW[kind]]));
 }
 
 // The steps for a new request. A step nobody else could answer is left out: the manager step
 // without a manager, and the HR or Accounts step for a request from HR or Accounts itself.
-function stepsFor(stages, { employee, requester }) {
+// When that leaves nothing, HR answers for attendance and the Operations Manager for the rest.
+function stepsFor(kind, stages, { employee, requester }) {
   const kept = STAGES.filter((stage) => {
     if (!stages.includes(stage)) return false;
     if (stage === 'manager') return !!employee?.manager && !same(employee.manager, requester);
     return stage === 'operations' || requester?.role !== STAGE_ROLE[stage];
   });
-  return (kept.length ? kept : ['operations']).map((stage) => ({ stage, status: 'pending' }));
+  const last = kind === 'attendance' && requester?.role !== STAGE_ROLE.hr ? 'hr' : 'operations';
+  return (kept.length ? kept : [last]).map((stage) => ({ stage, status: 'pending' }));
 }
 
 async function startApproval(kind, owner, people) {
-  const steps = stepsFor((await flowFor(owner))[kind], people);
+  const steps = stepsFor(kind, (await flowFor(owner))[kind], people);
   return { status: 'pending', stage: steps[0].stage, steps };
 }
 
@@ -72,9 +80,9 @@ function isWaitingFor(user, doc, employee, staff) {
   return hasFullAccess(user) && !staff.some((s) => !isOwnRequest(s, doc) && holdsStage(s, doc.stage, employee));
 }
 
-// Approved leave can still be taken back by the people who give the last word on it.
+// Approved leave and attendance corrections can still be taken back by the people who give the last word on it.
 const canWithdraw = (user, kind, doc) =>
-  kind === 'leave' && doc.status === 'approved' && (hasFullAccess(user) || user.role === 'hr') && (user.role === 'superadmin' || !isOwnRequest(user, doc));
+  ['leave', 'attendance'].includes(kind) && doc.status === 'approved' && (hasFullAccess(user) || user.role === 'hr') && (user.role === 'superadmin' || !isOwnRequest(user, doc));
 
 async function leaveDays(leave) {
   // Counted again, because the shift may have changed since the request was made.
@@ -112,8 +120,26 @@ const expenseFrom = (request) =>
     note: `Approved request from ${request.requesterName || 'staff'}${request.note ? `. ${request.note}` : ''}`.slice(0, 300),
   });
 
-// Approves or rejects the current step. Returns the request as it is afterwards.
-async function decide({ kind, id, owner, user, decision, comment = '' }) {
+// What Accounts found about a salary: add money, take it back, or nothing to change on the next salary.
+function readOutcome(answer, saved, currency) {
+  if (!answer?.side) {
+    if (saved?.side) return saved;
+    throw fail(400, 'Say what has to change on the salary first.');
+  }
+  if (!['add', 'take', 'none'].includes(answer.side)) throw fail(400, 'Choose what has to change.');
+  return { side: answer.side, amount: answer.side === 'none' ? 0 : readAmount(answer.amount), currency: saved?.currency || currency };
+}
+
+const DAY = (key) => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+const MONTH = (key) => new Date(`${key}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+// The employee always hears how their correction ended. Leave and expenses keep going through the automations.
+function tellResult(kind, doc, decision, comment) {
+  const title = { attendance: () => `Your attendance correction for ${DAY(doc.date)}`, payroll: () => `Your question about your ${MONTH(doc.month)} salary` }[kind];
+  if (title) tellEmployees(doc.owner, doc.employee, { title: `${title()} ${decision === 'approved' ? (kind === 'payroll' ? 'has an answer' : 'is approved') : decision === 'withdrawn' ? 'was taken back' : 'was not approved'}`, message: comment, link: '/portal?tab=requests' });
+}
+
+// Approves or rejects the current step. `answer` is what Accounts found about a salary. Returns the request as it is afterwards.
+async function decide({ kind, id, owner, user, decision, comment = '', answer }) {
   if (!['approved', 'rejected'].includes(decision)) throw fail(400, 'Status must be approved or rejected.');
   if (typeof comment !== 'string' || comment.length > 500) throw fail(400, 'The comment cannot be longer than 500 characters.');
   const Model = MODELS[kind];
@@ -130,9 +156,12 @@ async function decide({ kind, id, owner, user, decision, comment = '' }) {
 
   if (doc.status !== 'pending') {
     if (decision === 'rejected' && canWithdraw(user, kind, doc)) {
+      if (doc.pay?.state === 'added') throw fail(409, 'Accounts has already added money for this day to a salary, so it cannot be taken back.');
+      if (kind === 'attendance') await undoCorrection(doc);
       const updated = await Model.findOneAndUpdate({ _id: id, status: 'approved' }, { $set: { status: 'rejected', stage: null, ...review } }, { new: true });
       if (!updated) throw fail(409, 'Someone else has just changed this request. Refresh and look again.');
-      await unmarkLeave(updated);
+      if (kind === 'leave') await unmarkLeave(updated);
+      tellResult(kind, updated, 'withdrawn', review.reviewComment);
       requestEvent(kind, 'rejected', updated, about);
       return updated;
     }
@@ -153,7 +182,8 @@ async function decide({ kind, id, owner, user, decision, comment = '' }) {
 
   let days;
   let expense;
-  if (changes.status !== 'pending' && kind === 'leave') Object.assign(changes, review);
+  if (kind === 'payroll' && decision === 'approved') changes.outcome = readOutcome(answer, doc.outcome, doc.outcome?.currency);
+  if (changes.status !== 'pending' && ['leave', 'attendance'].includes(kind)) Object.assign(changes, review);
   if (changes.status === 'approved' && kind === 'leave') {
     days = await leaveDays(doc);
     changes.days = days.length;
@@ -167,16 +197,25 @@ async function decide({ kind, id, owner, user, decision, comment = '' }) {
   const updated = await Model.findOneAndUpdate({ _id: id, status: 'pending', stage: doc.stage }, { $set: changes }, { new: true, runValidators: true });
   if (!updated) throw fail(409, 'Someone else has just answered this request. Refresh and look again.');
   if (days) await markLeave(updated, days, user);
-  if (expense) {
-    try {
-      await expense.save();
-    } catch (err) {
-      await Model.updateOne({ _id: id }, { $set: { status: 'pending', stage: doc.stage, steps: doc.steps, expense: null } });
-      throw err;
+  try {
+    if (expense) await expense.save();
+    if (updated.status === 'approved' && kind === 'attendance') await applyCorrection(updated, user);
+    if (updated.status === 'approved' && kind === 'payroll' && updated.outcome.side !== 'none') {
+      const { side, amount, currency } = updated.outcome;
+      const adjustment = await PayAdjustment.create({ owner, employee: doc.employee, month: doc.month, side, amount, currency, from: 'payroll', createdBy: user._id });
+      await Model.updateOne({ _id: id }, { $set: { adjustment: adjustment._id } });
+      // It is safe already, so a problem here only means it waits for the next salary.
+      await place(adjustment, user).catch((e) => console.error('Salary correction:', e));
     }
+  } catch (err) {
+    await Model.updateOne({ _id: id }, { $set: { status: 'pending', stage: doc.stage, steps: doc.steps, ...(kind === 'expense' && { expense: null }) } });
+    throw err;
   }
   if (updated.status === 'pending') waitingEvent(kind, updated, about);
-  else requestEvent(kind, updated.status, updated, about);
+  else {
+    requestEvent(kind, updated.status, updated, about);
+    tellResult(kind, updated, updated.status, comment.trim());
+  }
   return updated;
 }
 

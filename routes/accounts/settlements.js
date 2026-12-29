@@ -2,6 +2,7 @@
 const express = require('express');
 const Expense = require('../../models/Expense');
 const Journey = require('../../models/Journey');
+const PayAdjustment = require('../../models/PayAdjustment');
 const Settlement = require('../../models/Settlement');
 const StaffLoan = require('../../models/StaffLoan');
 const { protect } = require('../../middleware/auth');
@@ -99,6 +100,8 @@ router.post('/:id/answer', finalSay, route(async (req) => {
 router.post('/:id/pay', route(async (req) => {
   const settlement = await find(req, 'approved');
   const paidOn = readDay(req.body.paidOn, 'Choose when it was paid.');
+  // Paid once: a correction can have gone onto a salary since this was worked out.
+  if (await PayAdjustment.exists({ _id: { $in: settlement.adjustments }, payroll: { $ne: null } })) throw fail(409, 'A salary correction in this settlement has been added to a salary since. Send it back and work it out again.');
   await assertOpen(req.companyOwnerId, paidOn, settlement.lastDay);
   const where = await readAccount(req.companyOwnerId, req.body, 'PKR');
   const expense = settlement.net > 0 ? new Expense({ owner: req.companyOwnerId, createdBy: req.user._id, title: `Final settlement: ${settlement.employeeName}`.slice(0, 120), category: 'salary', amount: settlement.net, currency: 'PKR', date: new Date(paidOn), paidOn, status: 'paid', origin: 'settlement', ...where }) : null;
@@ -113,6 +116,7 @@ router.post('/:id/pay', route(async (req) => {
     if (part > 0) await StaffLoan.updateOne({ _id: loan._id }, { $inc: { settled: part } });
     taken -= part;
   }
+  await PayAdjustment.updateMany({ _id: { $in: paid.adjustments }, payroll: null }, { $set: { settlement: paid._id } });
   await tickStep(paid.journey, 'pay', req.user);
   settlementEvent('paid', paid, req.user);
   return null;

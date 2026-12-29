@@ -6,6 +6,9 @@ const Invoice = require('../../models/Invoice');
 const StaffLoan = require('../../models/StaffLoan');
 const Settlement = require('../../models/Settlement');
 const Journey = require('../../models/Journey');
+const AttendanceCorrection = require('../../models/AttendanceCorrection');
+const DeskRequest = require('../../models/DeskRequest');
+const PayrollRequest = require('../../models/PayrollRequest');
 const TaxDate = require('../../models/TaxDate');
 const { protect } = require('../../middleware/auth');
 const { accountsOnly, fail, pick, route } = require('../../utils/accounts/access');
@@ -124,6 +127,15 @@ router.get('/overview', route(async (req) => {
   leaving.filter((j) => j.employee && !made.has(String(j._id))).forEach((j) => push(`${j.employee.employeeName} needs a final settlement`, 'Last working day', '/accounts?tab=settlements', j.date < today, j.date));
   loans.forEach((l) => push(`Pay out the ${l.kind} for ${l.employeeName}`, 'Approved', '/accounts?tab=loans'));
   if (loose.length) push(`${loose.length} ${loose.length === 1 ? 'record is' : 'records are'} not linked to a bank account`, 'Say which account the money went through', '/accounts?tab=bank&view=unlinked');
+
+  const [asks, questions, corrected] = await Promise.all([
+    DeskRequest.find({ owner, desk: 'accounts', $or: [{ status: 'with_staff' }, { status: 'with_employee', dueDate: { $nin: ['', null], $lt: today } }] }).populate('employee', 'employeeName').lean(),
+    PayrollRequest.find({ owner, status: 'pending', stage: 'accounts' }).populate('employee', 'employeeName').lean(),
+    AttendanceCorrection.countDocuments({ owner, status: 'approved', 'pay.state': 'waiting' }),
+  ]);
+  asks.filter((r) => r.employee).forEach((r) => push(`${r.employee.employeeName}: ${r.title}`, r.status === 'with_staff' ? 'Waiting for Accounts' : 'They have not answered yet', '/accounts?tab=asks', r.status === 'with_employee'));
+  questions.filter((r) => r.employee).forEach((r) => push(`${r.employee.employeeName} asks about the ${monthName(r.month)} salary`, 'Check it and answer', '/dashboard/approvals'));
+  if (corrected) push(`${corrected} corrected attendance ${corrected === 1 ? 'day' : 'days'} may change a salary that was already made`, 'Add the money to the next salary, or say nothing is owed', '/hr?tab=corrections');
 
   const spent = { ...result.byCategory, payroll: result.payroll };
   return {

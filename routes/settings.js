@@ -5,7 +5,7 @@ const { protect, restrictTo } = require('../middleware/auth');
 const { getCurrencySetting } = require('../utils/currency');
 const ApprovalFlow = require('../models/ApprovalFlow');
 const { flowFor } = require('../utils/approvals');
-const { STAGES } = require('../utils/approvalStages');
+const { KINDS, allowedStages } = require('../utils/approvalStages');
 
 const router = express.Router();
 router.use(protect);
@@ -41,11 +41,11 @@ router.get('/approvals', restrictTo('superadmin'), async (req, res, next) => {
 router.patch('/approvals', restrictTo('superadmin'), async (req, res, next) => {
   try {
     const flow = (await ApprovalFlow.findOne({ owner: req.companyOwnerId })) || new ApprovalFlow({ owner: req.companyOwnerId });
-    for (const kind of ['leave', 'expense']) {
+    for (const kind of KINDS) {
       const wanted = req.body[kind];
       if (wanted === undefined) continue;
-      if (!Array.isArray(wanted) || !wanted.length || wanted.some((s) => !STAGES.includes(s))) return res.status(400).json({ success: false, message: 'Choose at least one approval step.' });
-      flow[kind] = STAGES.filter((s) => wanted.includes(s));
+      if (!Array.isArray(wanted) || !wanted.length || wanted.some((s) => !allowedStages(kind).includes(s))) return res.status(400).json({ success: false, message: 'Choose at least one approval step.' });
+      flow[kind] = allowedStages(kind).filter((s) => wanted.includes(s));
     }
     flow.updatedBy = req.user._id;
     await flow.save();

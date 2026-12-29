@@ -4,6 +4,7 @@ const Candidate = require('../models/Candidate');
 const Employee = require('../models/Employee');
 const HrTargets = require('../models/HrTargets');
 const Journey = require('../models/Journey');
+const DeskRequest = require('../models/DeskRequest');
 const Policy = require('../models/Policy');
 const { protect } = require('../middleware/auth');
 const { fail, hrOnly, route } = require('../utils/hr/access');
@@ -65,6 +66,8 @@ router.get('/attention', route(async (req) => {
   for (const c of candidates) {
     for (const i of c.interviews.filter((x) => x.status === 'planned' && todayKey(x.at) >= today && todayKey(x.at) <= addDays(today, 7))) items.push({ kind: 'interview', title: `Interview with ${c.name}`, detail: i.title, at: i.at, href: `/hr?tab=recruitment&candidate=${c._id}`, late: false });
   }
+  const asks = await DeskRequest.find({ owner, desk: 'hr', $or: [{ status: 'with_staff' }, { status: 'with_employee', dueDate: { $nin: ['', null], $lt: today } }] }).populate('employee', 'employeeName').lean();
+  for (const r of asks.filter((x) => x.employee)) items.push({ kind: 'request', title: `${r.employee.employeeName}: ${r.title}`, detail: r.status === 'with_staff' ? 'Waiting for HR' : 'They have not answered yet', href: '/hr?tab=asks', late: r.status === 'with_employee' });
   for (const p of policies) items.push({ kind: 'policy', title: `${p.current?.title}: time to review`, detail: 'Check that it is still right', day: p.nextReview, href: `/hr?tab=policies&open=${p._id}`, late: p.nextReview < today });
   return items.sort((a, b) => b.late - a.late);
 }));

@@ -1,9 +1,9 @@
 const mongoose = require('mongoose');
-const { STAGES, DEFAULT_FLOW } = require('../utils/approvalStages');
+const { DEFAULT_FLOW, allowedStages } = require('../utils/approvalStages');
 
-const stageList = (fallback) => ({
-  type: [{ type: String, enum: STAGES }],
-  default: () => [...fallback],
+const stageList = (kind) => ({
+  type: [{ type: String, enum: allowedStages(kind) }],
+  default: () => [...DEFAULT_FLOW[kind]],
   validate: { validator: (list) => list.length > 0 && new Set(list).size === list.length, message: 'Choose at least one approval step' },
 });
 
@@ -11,8 +11,10 @@ const stageList = (fallback) => ({
 const approvalFlowSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
-    leave: stageList(DEFAULT_FLOW.leave),
-    expense: stageList(DEFAULT_FLOW.expense),
+    leave: stageList('leave'),
+    expense: stageList('expense'),
+    attendance: stageList('attendance'),
+    payroll: stageList('payroll'),
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true }

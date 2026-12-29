@@ -5,6 +5,10 @@ const Employee = require('../models/Employee');
 const User = require('../models/User');
 const Designation = require('../models/Designation');
 const Attendance = require('../models/Attendance');
+const AttendanceCorrection = require('../models/AttendanceCorrection');
+const DeskRequest = require('../models/DeskRequest');
+const PayAdjustment = require('../models/PayAdjustment');
+const PayrollRequest = require('../models/PayrollRequest');
 const LeaveRequest = require('../models/LeaveRequest');
 const PerformanceReview = require('../models/PerformanceReview');
 const Shift = require('../models/Shift');
@@ -200,7 +204,7 @@ router.put('/:id/portal-account', canManage, [
 router.delete('/:id', canManage, async (req, res, next) => {
   try {
     const money = { employee: req.params.id, owner: req.companyOwnerId };
-    if ((await StaffLoan.exists(money)) || (await Settlement.exists(money))) return res.status(409).json({ success: false, message: 'Accounts has a loan or final settlement for this person, so the record has to stay. Set them to inactive instead.' });
+    if ((await StaffLoan.exists(money)) || (await Settlement.exists(money)) || (await PayAdjustment.exists(money))) return res.status(409).json({ success: false, message: 'Accounts has a loan, salary correction or final settlement for this person, so the record has to stay. Set them to inactive instead.' });
     const employee = await Employee.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId });
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
     await Promise.all([
@@ -209,6 +213,9 @@ router.delete('/:id', canManage, async (req, res, next) => {
       PerformanceReview.deleteMany({ employee: employee._id }),
       Attendance.deleteMany({ employee: employee._id }),
       LeaveRequest.deleteMany({ employee: employee._id }),
+      AttendanceCorrection.deleteMany({ employee: employee._id }),
+      PayrollRequest.deleteMany({ employee: employee._id }),
+      DeskRequest.deleteMany({ employee: employee._id }),
       Journey.deleteMany({ employee: employee._id }),
       PolicyAcknowledgement.deleteMany({ employee: employee._id }),
       EmployeeAsset.deleteMany({ employee: employee._id }),
