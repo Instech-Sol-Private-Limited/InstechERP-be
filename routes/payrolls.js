@@ -4,11 +4,12 @@ const { body, validationResult } = require('express-validator');
 const Payroll = require('../models/Payroll');
 const Employee = require('../models/Employee');
 const PayrollRun = require('../models/PayrollRun');
-const { protect, requirePermission } = require('../middleware/auth');
+const { protect, requirePermission, restrictTo } = require('../middleware/auth');
 const { getCurrencySetting, toPKR, toUSD, normalizeCurrency } = require('../utils/currency');
+const { SALARY_ROLES } = require('../utils/salaryAccess');
 const { containsText } = require('../utils/query');
 
-router.use(protect, requirePermission('payrolls'));
+router.use(protect, restrictTo(...SALARY_ROLES), requirePermission('payrolls'));
 
 async function syncOpenPayrollRuns(owner, month, byUserId) {
   if (!month) return;
@@ -32,7 +33,7 @@ async function syncOpenPayrollRuns(owner, month, byUserId) {
 // details (status, paid date, method, note) can still change.
 const SIGNED_OFF_FIELDS = ['employee','employeeName','currency','month','baseSalary','allowance','bonus','overtime','deductions','advance','loanDeduction','tax'];
 const isSignedOff = (payrollId, owner) => PayrollRun.exists({ owner, payrolls: payrollId, status: { $in: ['approved', 'paid'] } });
-const LOCKED_MESSAGE = 'This payroll is part of an approved salary sheet. Ask an admin to request an amendment before changing it.';
+const LOCKED_MESSAGE = 'This payroll is part of an approved salary sheet. Ask the Super Admin to request an amendment before changing it.';
 
 const findDuplicate = (owner, employee, month, exceptId) => (employee
   ? Payroll.exists({ owner, employee, month, ...(exceptId ? { _id: { $ne: exceptId } } : {}) })

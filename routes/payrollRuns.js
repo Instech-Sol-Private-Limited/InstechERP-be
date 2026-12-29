@@ -4,12 +4,13 @@ const { body, validationResult } = require('express-validator');
 const PayrollRun = require('../models/PayrollRun');
 const Payroll = require('../models/Payroll');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
+const { SALARY_ROLES } = require('../utils/salaryAccess');
 const { getCurrencySetting, toPKR } = require('../utils/currency');
 
-router.use(protect, requirePermission('payrolls'));
+router.use(protect, restrictTo(...SALARY_ROLES), requirePermission('payrolls'));
 
 function canReview(req) {
-  return ['superadmin', 'admin'].includes(req.user.role);
+  return req.user.role === 'superadmin';
 }
 
 async function calculateMonth(owner, month, payrollIds) {
@@ -132,7 +133,7 @@ router.patch('/:id/recalculate', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.patch('/:id/review', restrictTo('superadmin', 'admin'), async (req, res, next) => {
+router.patch('/:id/review', restrictTo('superadmin'), async (req, res, next) => {
   try {
     const { status, comment } = req.body;
     const allowed = ['under_review', 'amendment_requested', 'approved', 'rejected', 'paid'];
@@ -157,7 +158,7 @@ router.patch('/:id/review', restrictTo('superadmin', 'admin'), async (req, res, 
   } catch (err) { next(err); }
 });
 
-router.delete('/:id', restrictTo('superadmin', 'admin'), async (req, res, next) => {
+router.delete('/:id', restrictTo('superadmin'), async (req, res, next) => {
   try {
     const run = await PayrollRun.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId });
     if (!run) return res.status(404).json({ success: false, message: 'Payroll request not found.' });

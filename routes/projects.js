@@ -10,10 +10,12 @@ const TimeLog = require('../models/TimeLog');
 const User = require('../models/User');
 const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require('../utils/currency');
+const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { recalcProjectFinancials } = require('../utils/projectOps');
 
 router.use(protect);
-router.use(restrictTo('superadmin', 'admin'), requirePermission('projects'));
+router.use(restrictTo('superadmin', 'admin', 'accountant'), requirePermission('projects'));
+const canManage = restrictTo('superadmin', 'admin'); // the accountant can only view projects
 
 const companyMemberIds = async (req) => {
   const members = await User.find({
@@ -95,8 +97,9 @@ router.get('/stats', async (req, res, next) => {
     const [projects, payments, expenses, payrolls, assignments, timeLogs] = await Promise.all([
       Project.find({ user: { $in: memberIds } }).lean(),
       Payment.find({ user: { $in: memberIds } }).lean(),
-      Expense.find({ owner: req.companyOwnerId }).lean(),
-      Payroll.find({ owner: req.companyOwnerId }).lean(),
+      // Without salary access, payroll is left out and profit is before salaries.
+      Expense.find({ owner: req.companyOwnerId, ...visibleExpenses(req.user) }).lean(),
+      canSeeSalaries(req.user) ? Payroll.find({ owner: req.companyOwnerId }).lean() : [],
       ProjectAssignment.find({ owner: req.companyOwnerId }).lean(),
       TimeLog.find({ owner: req.companyOwnerId }).lean(),
     ]);
@@ -168,6 +171,7 @@ router.get('/stats', async (req, res, next) => {
     res.json({
       success: true,
       data: {
+        salariesHidden: !canSeeSalaries(req.user),
         exchangeRate: rate,
         totalEarned, totalEarnedUSD, totalEarnedPKR,
         totalFees, totalFeesUSD, totalFeesPKR,
@@ -221,7 +225,7 @@ router.get('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', [
+router.post('/', canManage, [
   body('name').trim().notEmpty().withMessage('Project name is required'),
   body('platform').isIn(['upwork', 'fiverr', 'direct', 'other']).withMessage('Invalid platform'),
   body('type').isIn(['hourly', 'fixed']).withMessage('Type must be hourly or fixed'),
@@ -259,7 +263,7 @@ router.post('/', [
   } catch (err) { next(err); }
 });
 
-router.patch('/:id', async (req, res, next) => {
+router.patch('/:id', canManage, async (req, res, next) => {
   try {
     const allowed = ['name', 'description', 'platform', 'clientName', 'clientEmail', 'priority', 'serviceFeePercent', 'taxPercent', 'deadline', 'tags', 'status', 'hourlyRate', 'fixedAmount', 'currency', 'endDate', 'projectManagers', 'deliveryStage', 'healthStatus', 'completionPercent'];
     const updates = {};
@@ -284,7 +288,7 @@ router.patch('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', canManage, async (req, res, next) => {
   try {
     const project = await Project.findOneAndDelete({ _id: req.params.id, ...(await projectFilter(req)) });
     if (!project) return res.status(404).json({ success: false, message: 'Project not found.' });

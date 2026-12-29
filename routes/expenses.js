@@ -5,14 +5,20 @@ const Expense = require('../models/Expense');
 const Payroll = require('../models/Payroll');
 const { protect, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, toPKR, toUSD, normalizeCurrency } = require('../utils/currency');
+const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { containsText } = require('../utils/query');
 
 router.use(protect, requirePermission('expenses'));
 
+const checkCategory = (req, res, next) => {
+  if (req.body.category === 'salary' && !canSeeSalaries(req.user)) return res.status(403).json({ success: false, message: 'Only HR, the accountant and the Super Admin can record salary expenses.' });
+  next();
+};
+
 router.get('/', async (req, res, next) => {
   try {
     const { category, status, month, year, weekStart, q, sort = '-date', page = 1, limit = 100 } = req.query;
-    const filter = { owner: req.companyOwnerId };
+    const filter = { owner: req.companyOwnerId, ...visibleExpenses(req.user) };
     if (category) filter.category = category;
     if (status) filter.status = status;
     if (month) {
@@ -43,8 +49,8 @@ router.get('/stats', async (req, res, next) => {
     const setting = await getCurrencySetting(req.companyOwnerId);
     const rate = setting.usdToPkrRate || 280;
     const [expenses, payrolls] = await Promise.all([
-      Expense.find({ owner: req.companyOwnerId }).lean(),
-      Payroll.find({ owner: req.companyOwnerId }).lean(),
+      Expense.find({ owner: req.companyOwnerId, ...visibleExpenses(req.user) }).lean(),
+      canSeeSalaries(req.user) ? Payroll.find({ owner: req.companyOwnerId }).lean() : [],
     ]);
     const paidExpenses = expenses.filter((e) => e.status !== 'pending');
     const totalExpenses = paidExpenses.reduce((s, e) => s + toPKR(e.amount || 0, e.currency || 'PKR', rate), 0);
@@ -59,11 +65,11 @@ router.get('/stats', async (req, res, next) => {
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       monthMap[key] = (monthMap[key] || 0) + toPKR(e.amount || 0, e.currency || 'PKR', rate);
     });
-    res.json({ success: true, data: { totalExpenses, pendingExpenses, totalPayroll, pendingPayroll, categoryBreakdown: Object.entries(categoryMap).map(([category, amount]) => ({ category, amount })), monthlyExpenses: Object.entries(monthMap).sort(([a], [b]) => a.localeCompare(b)).map(([month, amount]) => ({ month, amount })) } });
+    res.json({ success: true, data: { salariesHidden: !canSeeSalaries(req.user), totalExpenses, pendingExpenses, totalPayroll, pendingPayroll, categoryBreakdown: Object.entries(categoryMap).map(([category, amount]) => ({ category, amount })), monthlyExpenses: Object.entries(monthMap).sort(([a], [b]) => a.localeCompare(b)).map(([month, amount]) => ({ month, amount })) } });
   } catch (err) { next(err); }
 });
 
-router.post('/', [
+router.post('/', checkCategory, [
   body('title').trim().notEmpty().withMessage('Title is required'),
   body('amount').isFloat({ min: 0 }).withMessage('Amount must be positive'),
   body('category').optional().isIn(['software','office','salary','marketing','internet','equipment','tax','travel','utilities','rent','maintenance','other']),
@@ -77,14 +83,14 @@ router.post('/', [
   } catch (err) { next(err); }
 });
 
-router.patch('/:id', async (req, res, next) => {
+router.patch('/:id', checkCategory, async (req, res, next) => {
   try {
     const allowed = ['title','category','amount','currency','date','paidBy','paymentMethod','vendor','status','note'];
     const updates = {};
     allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
     if (updates.currency !== undefined) updates.currency = normalizeCurrency(updates.currency, 'PKR');
     if (updates.amount !== undefined) updates.amount = Number(updates.amount);
-    const expense = await Expense.findOneAndUpdate({ _id: req.params.id, owner: req.companyOwnerId }, updates, { new: true, runValidators: true });
+    const expense = await Expense.findOneAndUpdate({ _id: req.params.id, owner: req.companyOwnerId, ...visibleExpenses(req.user) }, updates, { new: true, runValidators: true });
     if (!expense) return res.status(404).json({ success: false, message: 'Expense not found.' });
     res.json({ success: true, data: expense });
   } catch (err) { next(err); }
@@ -92,7 +98,7 @@ router.patch('/:id', async (req, res, next) => {
 
 router.delete('/:id', async (req, res, next) => {
   try {
-    const expense = await Expense.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId });
+    const expense = await Expense.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId, ...visibleExpenses(req.user) });
     if (!expense) return res.status(404).json({ success: false, message: 'Expense not found.' });
     res.json({ success: true, message: 'Expense deleted.' });
   } catch (err) { next(err); }

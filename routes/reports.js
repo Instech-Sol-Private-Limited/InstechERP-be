@@ -10,9 +10,10 @@ const TimeLog = require('../models/TimeLog');
 const ProjectAssignment = require('../models/ProjectAssignment');
 const User = require('../models/User');
 const { getCurrencySetting, toPKR, toUSD } = require('../utils/currency');
+const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { rangeFromQuery, groupKey } = require('../utils/reporting');
 
-router.use(protect, restrictTo('superadmin', 'admin'), requirePermission('reports'));
+router.use(protect, restrictTo('superadmin', 'admin', 'accountant'), requirePermission('reports'));
 
 const companyMemberIds = async (req) => {
   const members = await User.find({ $or: [{ _id: req.companyOwnerId }, { companyOwner: req.companyOwnerId }, { createdBy: req.companyOwnerId }] }).select('_id').lean();
@@ -28,6 +29,7 @@ router.get('/enterprise', async (req, res, next) => {
   try {
     const { start, end, periodType } = rangeFromQuery(req.query);
     const memberIds = await companyMemberIds(req);
+    const salaries = canSeeSalaries(req.user);
     const setting = await getCurrencySetting(req.companyOwnerId);
     const rate = setting.usdToPkrRate || 280;
     const projectFilter = { user: { $in: memberIds } };
@@ -38,9 +40,9 @@ router.get('/enterprise', async (req, res, next) => {
     const [projects, payments, expenses, payrolls, runs, logs, assignments] = await Promise.all([
       Project.find(projectFilter).populate('projectManagers', 'name email role').lean(),
       Payment.find({ user: { $in: memberIds }, date: { $gte: start, $lt: end }, ...(req.query.paymentStatus ? { status: req.query.paymentStatus } : {}) }).populate('project', 'name platform currency').lean(),
-      Expense.find({ owner: req.companyOwnerId, date: { $gte: start, $lt: end }, ...(req.query.expenseCategory ? { category: req.query.expenseCategory } : {}), ...(req.query.expenseStatus ? { status: req.query.expenseStatus } : {}) }).lean(),
-      Payroll.find({ owner: req.companyOwnerId, ...(req.query.month ? { month: req.query.month } : {}), ...(req.query.payrollStatus ? { status: req.query.payrollStatus } : {}) }).lean(),
-      PayrollRun.find({ owner: req.companyOwnerId, createdAt: { $gte: start, $lt: end } }).populate('createdBy', 'name role').populate('reviewedBy', 'name role').sort('-createdAt').lean(),
+      Expense.find({ owner: req.companyOwnerId, ...visibleExpenses(req.user), date: { $gte: start, $lt: end }, ...(req.query.expenseCategory ? { category: req.query.expenseCategory } : {}), ...(req.query.expenseStatus ? { status: req.query.expenseStatus } : {}) }).lean(),
+      !salaries ? [] : Payroll.find({ owner: req.companyOwnerId, ...(req.query.month ? { month: req.query.month } : {}), ...(req.query.payrollStatus ? { status: req.query.payrollStatus } : {}) }).lean(),
+      !salaries ? [] : PayrollRun.find({ owner: req.companyOwnerId, createdAt: { $gte: start, $lt: end } }).populate('createdBy', 'name role').populate('reviewedBy', 'name role').sort('-createdAt').lean(),
       TimeLog.find({ owner: req.companyOwnerId, date: { $gte: start, $lt: end } }).populate('project', 'name').populate('employee', 'employeeName department').populate('loggedBy', 'name role').lean(),
       ProjectAssignment.find({ owner: req.companyOwnerId }).populate('project', 'name status platform').populate('employee', 'employeeName designation department status').lean(),
     ]);
@@ -96,6 +98,7 @@ router.get('/enterprise', async (req, res, next) => {
     res.json({
       success: true,
       data: {
+        salariesHidden: !salaries,
         filters: { start, end, periodType, exchangeRate: rate },
         totals,
         timeline,

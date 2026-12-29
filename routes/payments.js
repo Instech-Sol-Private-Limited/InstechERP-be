@@ -9,7 +9,7 @@ const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require
 const { recalcProjectFinancials, recalcPaymentCumulative } = require('../utils/projectOps');
 
 router.use(protect);
-router.use(restrictTo('superadmin', 'admin'), requirePermission('payments'));
+router.use(restrictTo('superadmin', 'admin', 'accountant'), requirePermission('payments'));
 
 const companyMemberIds = async (req) => {
   const members = await User.find({ $or: [{ _id: req.companyOwnerId }, { companyOwner: req.companyOwnerId }, { createdBy: req.companyOwnerId }] }).select('_id').lean();

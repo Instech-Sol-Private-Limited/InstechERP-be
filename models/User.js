@@ -20,7 +20,7 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: [true, 'Password is required'], minlength: [6, 'Password must be at least 6 characters'], select: false },
     currency: { type: String, default: 'USD', enum: ['USD', 'EUR', 'GBP', 'PKR', 'INR', 'CAD', 'AUD'] },
     avatar: { type: String, default: null },
-    role: { type: String, enum: ['superadmin', 'admin', 'hr', 'project_manager', 'employee'], default: 'admin' },
+    role: { type: String, enum: ['superadmin', 'admin', 'hr', 'project_manager', 'accountant', 'employee'], default: 'admin' },
     permissions: { type: permissionSchema, default: () => ({}) },
     status: { type: String, enum: ['active', 'disabled'], default: 'active' },
     // Set for the employee role: the HR record this login belongs to.
@@ -41,12 +41,17 @@ userSchema.pre('validate', function (next) {
   if (this.role === 'project_manager') {
     this.permissions = { projects: true, payments: false, expenses: false, payrolls: false, employees: true, users: false, reports: true, resources: true, timeLogs: true };
   }
+  if (this.role === 'accountant') {
+    // Projects and employees are view-only for this role; the routes enforce that.
+    this.permissions = { projects: true, payments: true, expenses: true, payrolls: true, employees: true, users: false, reports: true, resources: false, timeLogs: false };
+  }
   if (this.role === 'employee') {
     this.permissions = { projects: false, payments: false, expenses: false, payrolls: false, employees: false, users: false, reports: false, resources: false, timeLogs: false };
   }
   if (this.role === 'admin') {
     const hasCustomPermissions = this.permissions && Object.keys(this.permissions.toObject ? this.permissions.toObject() : this.permissions).some((key) => this.permissions[key] === true);
-    if (!hasCustomPermissions) this.permissions = { projects: true, payments: true, expenses: true, payrolls: true, employees: true, users: false, reports: true, resources: true, timeLogs: true };
+    if (!hasCustomPermissions) this.permissions = { projects: true, payments: true, expenses: true, payrolls: false, employees: true, users: false, reports: true, resources: true, timeLogs: true };
+    this.permissions.payrolls = false; // see utils/salaryAccess.js
   }
   next();
 });

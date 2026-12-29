@@ -7,7 +7,7 @@ const { getCurrencySetting } = require('../utils/currency');
 const router = express.Router();
 router.use(protect);
 
-router.get('/currency', restrictTo('superadmin', 'admin', 'hr', 'project_manager'), async (req, res, next) => {
+router.get('/currency', restrictTo('superadmin', 'admin', 'hr', 'project_manager', 'accountant'), async (req, res, next) => {
   try {
     const setting = await getCurrencySetting(req.companyOwnerId);
     res.json({ success: true, data: setting });

@@ -19,7 +19,7 @@ router.post('/', [
   body('name').trim().notEmpty().withMessage('Name is required'),
   body('email').isEmail().withMessage('Valid email is required').normalizeEmail(),
   body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
-  body('role').isIn(['admin','hr','project_manager']).withMessage('Only admin, HR, or Project Manager accounts can be created here'),
+  body('role').isIn(['admin','hr','project_manager','accountant']).withMessage('Only admin, HR, Project Manager, or Accountant accounts can be created here'),
 ], async (req, res, next) => {
   try {
     const errors = validationResult(req);
@@ -32,7 +32,7 @@ router.post('/', [
 });
 
 router.patch('/:id', [
-  body('role').optional().isIn(['admin','hr','project_manager']).withMessage('Only admin, HR, or Project Manager roles can be assigned'),
+  body('role').optional().isIn(['admin','hr','project_manager','accountant']).withMessage('Only admin, HR, Project Manager, or Accountant roles can be assigned'),
   body('password').optional({ checkFalsy: true }).isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
 ], async (req, res, next) => {
   try {

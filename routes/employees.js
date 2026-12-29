@@ -6,15 +6,24 @@ const User = require('../models/User');
 const Attendance = require('../models/Attendance');
 const LeaveRequest = require('../models/LeaveRequest');
 const Shift = require('../models/Shift');
-const { protect, requirePermission } = require('../middleware/auth');
+const { protect, requirePermission, restrictTo } = require('../middleware/auth');
 const { containsText } = require('../utils/query');
+const { canSeeSalaries } = require('../utils/salaryAccess');
 
-// Salary, bank and identity details are for HR and admins only.
+// Project managers get the directory only, without salary, bank or identity details.
 const DIRECTORY_FIELDS = 'employeeName designation department supervisor workLocation status';
-const blockProjectManagers = (req, res, next) => {
-  if (req.user.role === 'project_manager') return res.status(403).json({ success: false, message: 'Project managers can only view the employee directory.' });
+const SAFE_SORT = /^-?(employeeName|designation|department|status|createdAt)$/;
+
+const hideSalary = (user, employee) => {
+  const row = employee.toObject ? employee.toObject() : { ...employee };
+  if (!canSeeSalaries(user)) delete row.basicSalary;
+  return row;
+};
+const dropSalaryInput = (req, res, next) => {
+  if (!canSeeSalaries(req.user)) delete req.body.basicSalary;
   next();
 };
+const canManage = restrictTo('superadmin', 'admin', 'hr'); // everyone else with access can only view
 
 router.use(protect, requirePermission('employees'));
 
@@ -34,38 +43,38 @@ router.get('/', async (req, res, next) => {
     const filter = { owner: req.companyOwnerId };
     if (status) filter.status = status;
     if (q) filter.$or = [{ employeeName: containsText(q) }, { designation: containsText(q) }, { department: containsText(q) }];
-    const query = Employee.find(filter).sort(sort).lean();
+    const query = Employee.find(filter).sort(canSeeSalaries(req.user) || SAFE_SORT.test(sort) ? sort : 'employeeName').lean();
     if (req.user.role === 'project_manager') query.select(DIRECTORY_FIELDS);
     const employees = await query;
     if (req.user.role === 'project_manager') return res.json({ success: true, data: employees });
     const logins = await User.find({ role: 'employee', employee: { $in: employees.map((e) => e._id) } }).select('employee email status').lean();
     const loginFor = Object.fromEntries(logins.map((l) => [String(l.employee), { email: l.email, status: l.status }]));
-    res.json({ success: true, data: employees.map((e) => ({ ...e, portalAccount: loginFor[e._id] || null })) });
+    res.json({ success: true, data: employees.map((e) => ({ ...hideSalary(req.user, e), portalAccount: loginFor[e._id] || null })) });
   } catch (err) { next(err); }
 });
 
-router.post('/', blockProjectManagers, checkShift, [body('employeeName').trim().notEmpty().withMessage('Employee name is required')], async (req, res, next) => {
+router.post('/', canManage, dropSalaryInput, checkShift, [body('employeeName').trim().notEmpty().withMessage('Employee name is required')], async (req, res, next) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
     const employee = await Employee.create({ ...req.body, owner: req.companyOwnerId });
-    res.status(201).json({ success: true, data: employee });
+    res.status(201).json({ success: true, data: hideSalary(req.user, employee) });
   } catch (err) { next(err); }
 });
 
-router.patch('/:id', blockProjectManagers, checkShift, async (req, res, next) => {
+router.patch('/:id', canManage, dropSalaryInput, checkShift, async (req, res, next) => {
   try {
     const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','workLocation','dateOfJoining','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes'];
     const updates = {};
     allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
     const employee = await Employee.findOneAndUpdate({ _id: req.params.id, owner: req.companyOwnerId }, updates, { new: true, runValidators: true });
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
-    res.json({ success: true, data: employee });
+    res.json({ success: true, data: hideSalary(req.user, employee) });
   } catch (err) { next(err); }
 });
 
 // Create the employee's portal login, or change its password or status.
-router.put('/:id/portal-account', blockProjectManagers, [
+router.put('/:id/portal-account', canManage, [
   body('email').optional().isEmail().withMessage('Valid email is required').normalizeEmail(),
   body('password').optional().isString().isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
   body('status').optional().isIn(['active', 'disabled']),
@@ -95,7 +104,7 @@ router.put('/:id/portal-account', blockProjectManagers, [
   } catch (err) { next(err); }
 });
 
-router.delete('/:id', blockProjectManagers, async (req, res, next) => {
+router.delete('/:id', canManage, async (req, res, next) => {
   try {
     const employee = await Employee.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId });
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
