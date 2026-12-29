@@ -18,6 +18,7 @@ const ProjectTask = require('../models/ProjectTask');
 const PolicyAcknowledgement = require('../models/PolicyAcknowledgement');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
 const { recordPunches, forgetDevicePunches } = require('../utils/punches');
+const { forgetPeople } = require('../utils/mail/people');
 const { containsText } = require('../utils/query');
 const { MANAGER_ROLES, PORTAL_ROLES } = require('../utils/roles');
 const { canSeeSalaries } = require('../utils/salaryAccess');
@@ -203,8 +204,10 @@ router.delete('/:id', canManage, async (req, res, next) => {
     if ((await StaffLoan.exists(money)) || (await Settlement.exists(money))) return res.status(409).json({ success: false, message: 'Accounts has a loan or final settlement for this person, so the record has to stay. Set them to inactive instead.' });
     const employee = await Employee.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId });
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
+    const logins = await User.find({ role: { $in: PORTAL_ROLES }, employee: employee._id }).distinct('_id');
     await Promise.all([
-      User.deleteMany({ role: { $in: PORTAL_ROLES }, employee: employee._id }),
+      User.deleteMany({ _id: { $in: logins } }),
+      forgetPeople(logins),
       User.updateMany({ employee: employee._id }, { employee: null }), // a staff login stays
       PerformanceReview.deleteMany({ employee: employee._id }),
       Attendance.deleteMany({ employee: employee._id }),
