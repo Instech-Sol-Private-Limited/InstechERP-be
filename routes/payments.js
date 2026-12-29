@@ -6,6 +6,7 @@ const Project = require('../models/Project');
 const User = require('../models/User');
 const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require('../utils/currency');
+const { assertOpen } = require('../utils/accounts/periods');
 const { recalcProjectFinancials, recalcPaymentCumulative } = require('../utils/projectOps');
 
 router.use(protect);
@@ -109,6 +110,8 @@ router.post(
       const project = await Project.findOne({ _id: projectId, user: { $in: memberIds } });
       if (!project) return res.status(404).json({ success: false, message: 'Project not found.' });
 
+      await assertOpen(req.companyOwnerId, date ? new Date(date) : new Date());
+
       // Calculate cumulative total for this project
       const setting = await getCurrencySetting(req.companyOwnerId);
       const paymentCurrency = normalizeCurrency(currency, project.currency || (project.platform === 'direct' ? 'PKR' : 'USD'));
@@ -158,6 +161,10 @@ router.patch('/:id', async (req, res, next) => {
     const existing = await Payment.findOne({ _id: req.params.id, user: { $in: memberIds } });
     if (!existing) return res.status(404).json({ success: false, message: 'Payment not found.' });
 
+    await assertOpen(req.companyOwnerId, existing.date, updates.date && new Date(updates.date));
+    // The amount on the account was typed for the old amount.
+    if (['amount', 'feeAmount', 'taxAmount', 'netAmount', 'currency'].some((k) => updates[k] !== undefined) && existing.accountAmount !== null) Object.assign(updates, { account: null, accountAmount: null });
+
     if ((updates.amount !== undefined || updates.feeAmount !== undefined || updates.taxAmount !== undefined) && updates.netAmount === undefined) {
       const amount = updates.amount !== undefined ? Number(updates.amount) : Number(existing.amount || 0);
       const fee = updates.feeAmount !== undefined ? Number(updates.feeAmount) : Number(existing.feeAmount || 0);
@@ -184,7 +191,10 @@ router.patch('/:id', async (req, res, next) => {
 // DELETE /api/payments/:id
 router.delete('/:id', async (req, res, next) => {
   try {
-    const payment = await Payment.findOneAndDelete({ _id: req.params.id, user: { $in: await companyMemberIds(req) } });
+    const mine = { _id: req.params.id, user: { $in: await companyMemberIds(req) } };
+    const found = await Payment.findOne(mine).select('date').lean();
+    if (found) await assertOpen(req.companyOwnerId, found.date);
+    const payment = await Payment.findOneAndDelete(mine);
     if (!payment) return res.status(404).json({ success: false, message: 'Payment not found.' });
 
     await recalcPaymentCumulative(payment.project, req.companyOwnerId);

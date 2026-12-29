@@ -4,6 +4,7 @@ const Employee = require('../models/Employee');
 const User = require('../models/User');
 const { protect, restrictTo } = require('../middleware/auth');
 const { MODELS, adoptOldLeave, canDecide, canWithdraw, isWaitingFor, decide } = require('../utils/approvals');
+const { accountsWaitingFor } = require('../utils/accounts/waiting');
 const { hrWaitingFor } = require('../utils/hr/waiting');
 const { STAGE_ROLE } = require('../utils/approvalStages');
 const { MANAGER_ROLES, STAFF_ROLES, hasFullAccess } = require('../utils/roles');
@@ -40,18 +41,18 @@ const waitingFor = async (req) => {
 
 router.get('/', async (req, res, next) => {
   try {
-    const [waiting, hr] = await Promise.all([waitingFor(req), hrWaitingFor(req.user, req.companyOwnerId)]);
+    const [waiting, hr, accounts] = await Promise.all([waitingFor(req), hrWaitingFor(req.user, req.companyOwnerId), accountsWaitingFor(req.user, req.companyOwnerId)]);
     const ids = new Set(waiting.map((r) => String(r._id)));
     const all = (await Promise.all(Object.keys(MODELS).map((kind) => load(req, kind, {}, 200)))).flat();
     const byDate = (a, b) => b.createdAt - a.createdAt;
-    res.json({ success: true, data: { waiting: waiting.sort((a, b) => a.createdAt - b.createdAt), hr, others: all.filter((r) => !ids.has(String(r._id))).sort(byDate) } });
+    res.json({ success: true, data: { waiting: waiting.sort((a, b) => a.createdAt - b.createdAt), hr, accounts, others: all.filter((r) => !ids.has(String(r._id))).sort(byDate) } });
   } catch (err) { next(err); }
 });
 
 router.get('/count', async (req, res, next) => {
   try {
-    const [waiting, hr] = await Promise.all([waitingFor(req), hrWaitingFor(req.user, req.companyOwnerId)]);
-    res.json({ success: true, data: { waiting: waiting.length + hr.length } });
+    const [waiting, hr, accounts] = await Promise.all([waitingFor(req), hrWaitingFor(req.user, req.companyOwnerId), accountsWaitingFor(req.user, req.companyOwnerId)]);
+    res.json({ success: true, data: { waiting: waiting.length + hr.length + accounts.length } });
   } catch (err) { next(err); }
 });
 

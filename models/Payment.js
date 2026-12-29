@@ -45,6 +45,9 @@ const paymentSchema = new mongoose.Schema(
       trim: true,
       maxlength: [300, 'Note cannot exceed 300 characters'],
     },
+    invoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', default: null },
+    account: { type: mongoose.Schema.Types.ObjectId, ref: 'MoneyAccount', default: null },
+    accountAmount: { type: Number, min: 0, default: null }, // only when the account has another currency
     // Cumulative total at the time of this payment (for the project)
     cumulativeTotal: {
       type: Number,
@@ -58,5 +61,6 @@ const paymentSchema = new mongoose.Schema(
 
 paymentSchema.index({ project: 1, date: 1 });
 paymentSchema.index({ user: 1, date: -1 });
+paymentSchema.index({ invoice: 1 });
 
 module.exports = mongoose.model('Payment', paymentSchema);

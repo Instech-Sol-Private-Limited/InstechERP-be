@@ -14,10 +14,29 @@ const expenseSchema = new mongoose.Schema(
     vendor: { type: String, trim: true, default: '' },
     status: { type: String, enum: ['paid', 'pending'], default: 'paid' },
     note: { type: String, trim: true, maxlength: 300 },
+
+    // Bills from suppliers (routes/bills.js). An expense that is still to be paid is a bill.
+    supplier: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    billNumber: { type: String, trim: true, maxlength: 60, default: '' },
+    dueDate: { type: String, default: null, match: [/^\d{4}-\d{2}-\d{2}$/, 'Choose a date'] },
+    link: { type: String, trim: true, maxlength: 500, default: '', match: [/^(https?:\/\/\S+)?$/i, 'The link must start with http:// or https://'] },
+    approval: {
+      status: { type: String, enum: ['none', 'waiting', 'approved', 'rejected'], default: 'none' },
+      by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      at: { type: Date, default: null },
+      comment: { type: String, trim: true, maxlength: 500, default: '' },
+    },
+    taxWithheld: { type: Number, min: 0, default: 0 }, // held back from the supplier, in the expense's currency
+    paidOn: { type: String, default: null }, // when it differs from the date of the bill
+    account: { type: mongoose.Schema.Types.ObjectId, ref: 'MoneyAccount', default: null },
+    accountAmount: { type: Number, min: 0, default: null }, // only when the account has another currency
+    // Written by the ERP itself, for example when a final settlement is paid. Such an expense changes only there.
+    origin: { type: String, enum: ['', 'staff_loan', 'settlement', 'tax_deposit'], default: '' },
   },
   { timestamps: true }
 );
 
 expenseSchema.index({ owner: 1, date: -1 });
+expenseSchema.index({ owner: 1, status: 1, dueDate: 1 });
 
 module.exports = mongoose.model('Expense', expenseSchema);

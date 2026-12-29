@@ -5,6 +5,13 @@ const ASSIGNEES = ['hr', 'manager', 'accounts', 'operations', 'employee'];
 
 const step = (day, assignee, title) => ({ day, assignee, title });
 
+// These are ticked by themselves when Accounts does them on the Final settlements page.
+const SETTLEMENT_STEPS = {
+  prepare: 'Prepare the final settlement: salary, unused leave, gratuity or provident fund, and deductions',
+  approve: 'Approve the final settlement',
+  pay: 'Pay the final settlement',
+};
+
 const DEFAULT_STEPS = {
   // Days from the joining date.
   onboarding: [
@@ -45,11 +52,11 @@ const DEFAULT_STEPS = {
     step(0, 'hr', 'Close email, chat, code, cloud and VPN access, and change shared passwords'),
     step(0, 'hr', 'Remove them from the attendance device'),
     step(0, 'hr', 'Get the clearance form signed by every department'),
-    step(7, 'accounts', 'Prepare the final settlement: salary, unused leave, gratuity or provident fund, and deductions'),
-    step(10, 'operations', 'Approve the final settlement'),
-    step(14, 'accounts', 'Pay the final settlement'),
+    step(7, 'accounts', SETTLEMENT_STEPS.prepare),
+    step(10, 'operations', SETTLEMENT_STEPS.approve),
+    step(14, 'accounts', SETTLEMENT_STEPS.pay),
     step(14, 'hr', 'Give the experience letter'),
   ],
 };
 
-module.exports = { KINDS, ASSIGNEES, DEFAULT_STEPS };
+module.exports = { KINDS, ASSIGNEES, DEFAULT_STEPS, SETTLEMENT_STEPS };

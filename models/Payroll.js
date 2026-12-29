@@ -23,11 +23,15 @@ const payrollSchema = new mongoose.Schema(
     advance: { type: Number, default: 0, min: 0 },
     loanDeduction: { type: Number, default: 0, min: 0 },
     tax: { type: Number, default: 0, min: 0 },
+    eobi: { type: Number, default: 0, min: 0 }, // the employee's share
+    eobiEmployer: { type: Number, default: 0, min: 0 }, // paid by the company on top
     grossSalary: { type: Number, default: 0, min: 0 },
     netSalary: { type: Number, default: 0, min: 0 },
     currency: { type: String, enum: ['USD', 'PKR'], default: 'PKR' },
     status: { type: String, enum: ['draft', 'pending', 'paid', 'hold'], default: 'pending' },
     paidDate: { type: Date, default: null },
+    account: { type: mongoose.Schema.Types.ObjectId, ref: 'MoneyAccount', default: null },
+    accountAmount: { type: Number, min: 0, default: null }, // only when the account has another currency
     paymentMethod: { type: String, trim: true, default: 'Bank Transfer' },
     note: { type: String, trim: true, maxlength: 500 },
   },
@@ -36,7 +40,7 @@ const payrollSchema = new mongoose.Schema(
 
 function calculatePayroll(target) {
   const gross = Number(target.baseSalary || 0) + Number(target.allowance || 0) + Number(target.bonus || 0) + Number(target.overtime || 0);
-  const totalDeductions = Number(target.deductions || 0) + Number(target.advance || 0) + Number(target.loanDeduction || 0) + Number(target.tax || 0);
+  const totalDeductions = Number(target.deductions || 0) + Number(target.advance || 0) + Number(target.loanDeduction || 0) + Number(target.tax || 0) + Number(target.eobi || 0);
   target.grossSalary = Math.max(gross, 0);
   target.netSalary = Math.max(gross - totalDeductions, 0);
   if (target.status === 'paid' && !target.paidDate) target.paidDate = new Date();
@@ -46,7 +50,7 @@ payrollSchema.pre('save', function (next) { calculatePayroll(this); next(); });
 payrollSchema.pre('findOneAndUpdate', async function (next) {
   const update = this.getUpdate() || {};
   const patch = update.$set ? { ...update.$set } : { ...update };
-  const fields = ['baseSalary','allowance','bonus','overtime','deductions','advance','loanDeduction','tax','status','paidDate'];
+  const fields = ['baseSalary','allowance','bonus','overtime','deductions','advance','loanDeduction','tax','eobi','status','paidDate'];
   if (fields.some((f) => patch[f] !== undefined)) {
     const existing = await this.model.findOne(this.getQuery()).lean();
     const merged = { ...(existing || {}), ...patch };
@@ -66,5 +70,7 @@ payrollSchema.pre('findOneAndUpdate', async function (next) {
 });
 
 payrollSchema.index({ owner: 1, month: -1 });
+
+payrollSchema.index({ employee: 1, month: 1 });
 
 module.exports = mongoose.model('Payroll', payrollSchema);

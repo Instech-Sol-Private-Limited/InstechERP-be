@@ -7,6 +7,9 @@ const { protect, requirePermission, restrictTo } = require('../middleware/auth')
 const { SALARY_ROLES } = require('../utils/salaryAccess');
 const { hasFullAccess } = require('../utils/roles');
 const { payrollEvent } = require('../utils/recordEvents');
+const { assertOpen } = require('../utils/accounts/periods');
+const { readAccount } = require('../utils/accounts/ledger');
+const { todayKey } = require('../utils/calendar');
 const { getCurrencySetting, toPKR } = require('../utils/currency');
 
 router.use(protect, restrictTo(...SALARY_ROLES), requirePermission('payrolls'));
@@ -26,7 +29,7 @@ async function calculateMonth(owner, month, payrollIds) {
     employeeCount: payrolls.length,
     grossTotal: payrolls.reduce((s, p) => s + toPKR(p.grossSalary || 0, p.currency || 'PKR', rate), 0),
     netTotal: payrolls.reduce((s, p) => s + toPKR(p.netSalary || 0, p.currency || 'PKR', rate), 0),
-    deductionsTotal: payrolls.reduce((s, p) => s + toPKR(Number(p.deductions || 0) + Number(p.advance || 0) + Number(p.loanDeduction || 0) + Number(p.tax || 0), p.currency || 'PKR', rate), 0),
+    deductionsTotal: payrolls.reduce((s, p) => s + toPKR(Number(p.deductions || 0) + Number(p.advance || 0) + Number(p.loanDeduction || 0) + Number(p.tax || 0) + Number(p.eobi || 0), p.currency || 'PKR', rate), 0),
     rate,
   };
 }
@@ -148,6 +151,11 @@ router.patch('/:id/review', restrictTo('superadmin'), async (req, res, next) => 
     if (run.status === 'paid') return res.status(409).json({ success: false, message: 'This salary sheet is already paid and can no longer be changed.' });
     if (status === 'paid' && run.status !== 'approved') return res.status(409).json({ success: false, message: 'Approve the salary sheet before marking it as paid.' });
     const before = run.status;
+    let where = {};
+    if (status === 'paid') {
+      await assertOpen(req.companyOwnerId, run.month, todayKey());
+      where = await readAccount(req.companyOwnerId, req.body, 'PKR');
+    }
     run.status = status;
     run.reviewedBy = req.user._id;
     run.reviewedAt = new Date();
@@ -156,7 +164,10 @@ router.patch('/:id/review', restrictTo('superadmin'), async (req, res, next) => 
     if (status === 'approved') run.approvedAt = new Date();
     if (status === 'paid') {
       run.paidAt = new Date();
-      await Payroll.updateMany({ _id: { $in: run.payrolls }, owner: req.companyOwnerId }, { status: 'paid', paidDate: new Date() });
+      const rows = { _id: { $in: run.payrolls }, owner: req.companyOwnerId };
+      // Someone who was already paid keeps their own date and account.
+      if (where.account) await Payroll.updateMany({ ...rows, status: { $ne: 'paid' }, currency: { $ne: 'USD' } }, { account: where.account, accountAmount: null });
+      await Payroll.updateMany({ ...rows, status: { $ne: 'paid' } }, { status: 'paid', paidDate: new Date() });
     }
     run.history.push({ action: status, by: req.user._id, comment: comment || '' });
     await run.save();
