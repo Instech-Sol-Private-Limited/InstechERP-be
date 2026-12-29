@@ -5,6 +5,7 @@ const timeLogSchema = new mongoose.Schema({
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   project: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
   employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },
+  task: { type: mongoose.Schema.Types.ObjectId, ref: 'ProjectTask', default: null },
   date: { type: Date, default: Date.now },
   hours: { type: Number, required: true, min: 0, max: 24 },
   taskTitle: { type: String, required: true, trim: true, maxlength: 160 },
@@ -13,8 +14,11 @@ const timeLogSchema = new mongoose.Schema({
   deliverableLink: { type: String, trim: true, default: '' },
   sprint: { type: String, trim: true, default: '' },
   status: { type: String, enum: ['draft', 'pending', 'submitted', 'approved', 'rejected'], default: 'pending' },
+  reviewNote: { type: String, trim: true, default: '', maxlength: 500 }, // why it was rejected
   loggedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });
+
+timeLogSchema.index({ task: 1 });
 
 async function recalcProjectDelivery(projectId) {
   if (!projectId) return;

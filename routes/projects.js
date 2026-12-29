@@ -13,6 +13,11 @@ const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require
 const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { recalcProjectFinancials } = require('../utils/projectOps');
 const Invoice = require('../models/Invoice');
+const ChangeRequest = require('../models/ChangeRequest');
+const ProjectPlan = require('../models/ProjectPlan');
+const ProjectTask = require('../models/ProjectTask');
+const ProjectUpdate = require('../models/ProjectUpdate');
+const { noteStage } = require('../utils/projects/progress');
 const { assertOpen } = require('../utils/accounts/periods');
 const { projectCreated, projectChanged } = require('../utils/recordEvents');
 
@@ -218,13 +223,15 @@ router.get('/:id', async (req, res, next) => {
 
     const setting = await getCurrencySetting(req.companyOwnerId);
     const rate = setting.usdToPkrRate || 280;
-    const [assignments, timeLogs] = await Promise.all([
+    const [assignments, timeLogs, changes, taskCount] = await Promise.all([
       ProjectAssignment.find({ project: project._id, owner: req.companyOwnerId }).populate('employee', 'employeeName designation department status email').populate('createdBy', 'name role').sort('-createdAt').lean(),
       TimeLog.find({ project: project._id, owner: req.companyOwnerId }).populate('employee', 'employeeName designation department').populate('loggedBy', 'name role').sort('-date -createdAt').lean(),
+      ChangeRequest.find({ project: project._id, status: 'accepted' }).select('title hours price currency answeredAt').sort('-answeredAt').lean(),
+      ProjectTask.countDocuments({ project: project._id }),
     ]);
 
     const p = project.toObject();
-    res.json({ success: true, data: { ...p, currency: normalizeCurrency(p.currency, p.platform === 'direct' ? 'PKR' : 'USD'), totalEarnedUSD: toUSD(p.totalEarned || 0, p.currency, rate), totalEarnedPKR: toPKR(p.totalEarned || 0, p.currency, rate), netEarnedUSD: toUSD(p.netEarned || 0, p.currency, rate), netEarnedPKR: toPKR(p.netEarned || 0, p.currency, rate), hourlyRateUSD: toUSD(p.hourlyRate || 0, p.currency, rate), hourlyRatePKR: toPKR(p.hourlyRate || 0, p.currency, rate), fixedAmountUSD: toUSD(p.fixedAmount || 0, p.currency, rate), fixedAmountPKR: toPKR(p.fixedAmount || 0, p.currency, rate), exchangeRate: rate, assignments, timeLogs } });
+    res.json({ success: true, data: { ...p, currency: normalizeCurrency(p.currency, p.platform === 'direct' ? 'PKR' : 'USD'), totalEarnedUSD: toUSD(p.totalEarned || 0, p.currency, rate), totalEarnedPKR: toPKR(p.totalEarned || 0, p.currency, rate), netEarnedUSD: toUSD(p.netEarned || 0, p.currency, rate), netEarnedPKR: toPKR(p.netEarned || 0, p.currency, rate), hourlyRateUSD: toUSD(p.hourlyRate || 0, p.currency, rate), hourlyRatePKR: toPKR(p.hourlyRate || 0, p.currency, rate), fixedAmountUSD: toUSD(p.fixedAmount || 0, p.currency, rate), fixedAmountPKR: toPKR(p.fixedAmount || 0, p.currency, rate), exchangeRate: rate, assignments, timeLogs, changes, taskCount } });
   } catch (err) { next(err); }
 });
 
@@ -278,6 +285,8 @@ router.patch('/:id', canManage, async (req, res, next) => {
       updates.projectManagers = validManagers.map((m) => m._id);
     }
 
+    // With tasks, progress is worked out from them.
+    if (updates.completionPercent !== undefined && (await ProjectTask.exists({ project: req.params.id }))) delete updates.completionPercent;
     const before = await Project.findOne({ _id: req.params.id, ...(await projectFilter(req)) }).select('status deliveryStage healthStatus').lean();
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id, ...(await projectFilter(req)) },
@@ -286,6 +295,7 @@ router.patch('/:id', canManage, async (req, res, next) => {
     ).populate('projectManagers', 'name email role status');
 
     if (!project) return res.status(404).json({ success: false, message: 'Project not found.' });
+    await noteStage(req.companyOwnerId, before, project);
     projectChanged(before, project, { owner: req.companyOwnerId, actor: req.user._id });
     if (['currency', 'serviceFeePercent', 'taxPercent', 'hourlyRate', 'fixedAmount'].some((field) => updates[field] !== undefined)) {
       await recalcProjectFinancials(project._id, req.companyOwnerId);
@@ -308,6 +318,7 @@ router.delete('/:id', canManage, async (req, res, next) => {
       Invoice.deleteMany({ project: req.params.id }),
       ProjectAssignment.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
       TimeLog.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
+      ...[ProjectPlan, ProjectTask, ProjectUpdate, ChangeRequest].map((model) => model.deleteMany({ project: req.params.id })),
     ]);
     res.json({ success: true, message: 'Project, payments, assignments and time logs deleted.' });
   } catch (err) { next(err); }

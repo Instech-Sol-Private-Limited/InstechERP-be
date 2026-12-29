@@ -69,7 +69,7 @@ const PROJECT = {
   group: 'Projects',
   about: 'none',
   recordLabel: 'Project name',
-  roleLinks: { project_manager: '/dashboard/pm', hr: '', bd_manager: '' },
+  roleLinks: { project_manager: '/delivery?tab=projects', hr: '', bd_manager: '' },
   portalLink: '/portal?tab=work',
   people: [{ key: 'projectManagers', label: "The project's managers" }],
   fields: [
