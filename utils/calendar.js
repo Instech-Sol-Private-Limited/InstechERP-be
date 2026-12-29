@@ -34,4 +34,17 @@ function workingDays(start, end, weekdays) {
   return days;
 }
 
-module.exports = { localClock, companyTimeToDate, todayKey, isDateKey, isMonthKey, workingDays };
+const addDays = (key, days) => {
+  const date = new Date(`${key}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
+// The 31st plus one month is the last day of a shorter month.
+const addMonths = (key, months) => {
+  const [year, month, day] = key.split('-').map(Number);
+  const last = new Date(Date.UTC(year, month + months, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1 + months, Math.min(day, last))).toISOString().slice(0, 10);
+};
+
+module.exports = { addDays, addMonths, localClock, companyTimeToDate, todayKey, isDateKey, isMonthKey, workingDays };

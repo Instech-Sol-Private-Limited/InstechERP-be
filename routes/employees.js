@@ -7,6 +7,9 @@ const Attendance = require('../models/Attendance');
 const LeaveRequest = require('../models/LeaveRequest');
 const PerformanceReview = require('../models/PerformanceReview');
 const Shift = require('../models/Shift');
+const EmployeeAsset = require('../models/EmployeeAsset');
+const Journey = require('../models/Journey');
+const PolicyAcknowledgement = require('../models/PolicyAcknowledgement');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
 const { recordPunches, forgetDevicePunches } = require('../utils/punches');
 const { containsText } = require('../utils/query');
@@ -102,7 +105,7 @@ router.post('/', canManage, dropSalaryInput, checkShift, checkManager, checkDevi
 
 router.patch('/:id', canManage, dropSalaryInput, checkShift, checkManager, checkDeviceUser, async (req, res, next) => {
   try {
-    const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','manager','workLocation','dateOfJoining','deviceUserId','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes'];
+    const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','manager','workLocation','dateOfJoining','deviceUserId','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes','employmentType'];
     const updates = {};
     allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
     const before = await Employee.findOne({ _id: req.params.id, owner: req.companyOwnerId }).select('deviceUserId').lean();
@@ -160,6 +163,9 @@ router.delete('/:id', canManage, async (req, res, next) => {
       PerformanceReview.deleteMany({ employee: employee._id }),
       Attendance.deleteMany({ employee: employee._id }),
       LeaveRequest.deleteMany({ employee: employee._id }),
+      Journey.deleteMany({ employee: employee._id }),
+      PolicyAcknowledgement.deleteMany({ employee: employee._id }),
+      EmployeeAsset.deleteMany({ employee: employee._id }),
     ]);
     res.json({ success: true, message: 'Employee deleted.' });
   } catch (err) { next(err); }
