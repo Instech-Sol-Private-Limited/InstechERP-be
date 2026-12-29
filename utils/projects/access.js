@@ -26,4 +26,4 @@ const noPasswords = (...values) => {
   if (values.some(hidesPassword)) throw fail(400, 'Do not write passwords here, because everyone on the project can read this. Say who has them instead.');
 };
 
-module.exports = { SAFE_FIELDS, companyMembers, fail, finalSay, findProject, noPasswords, pick, projectFilter, projectsOnly, route, runsProjects, same, seesPrices };
+module.exports = { SAFE_FIELDS, companyMembers, fail, finalSay, findProject, hidesPassword, noPasswords, pick, projectFilter, projectsOnly, route, runsProjects, same, seesPrices };
