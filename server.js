@@ -20,6 +20,8 @@ app.use(cors({
 }));
 // Reads the raw body itself, so it comes before the JSON parser.
 app.use('/api/device-events', require('./routes/deviceEvents'));
+// Emails can be large, so these routes read the body themselves, after the sign-in is checked.
+app.use('/api/mail', require('./routes/mail'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -92,8 +94,9 @@ app.use((err, req, res, next) => {
     return res.status(409).json({ success: false, message: 'A record with these details already exists.' });
   }
   const status = err.status || 500;
-  if (status >= 500) console.error(err.stack);
-  const hideDetails = status >= 500 && process.env.NODE_ENV === 'production';
+  // An error with a status was written for the reader, such as "the mail server cannot be reached".
+  if (!err.status) console.error(err.stack);
+  const hideDetails = !err.status && process.env.NODE_ENV === 'production';
   res.status(status).json({
     success: false,
     message: hideDetails ? 'Internal Server Error' : (err.message || 'Internal Server Error'),

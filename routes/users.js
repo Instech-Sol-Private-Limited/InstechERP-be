@@ -4,6 +4,7 @@ const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
 const Employee = require('../models/Employee');
 const Kpi = require('../models/Kpi');
+const { forgetPeople } = require('../utils/mail/people');
 const Project = require('../models/Project');
 const Payment = require('../models/Payment');
 const { protect, restrictTo } = require('../middleware/auth');
@@ -105,6 +106,7 @@ router.delete('/:id', async (req, res, next) => {
       Kpi.deleteMany({ manager: target._id }),
     ]);
     await User.deleteOne({ _id: target._id });
+    await forgetPeople([target._id]);
     res.json({ success: true, message: 'User deleted.' });
   } catch (err) { next(err); }
 });
