@@ -10,7 +10,7 @@ const router = express.Router();
 router.use(protect, restrictTo('superadmin', 'admin', 'hr'), requirePermission('employees'));
 
 const newKey = () => crypto.randomBytes(24).toString('base64url');
-const visible = ({ _id, name, lastSeenAt, lastPunchAt }) => ({ _id, name, lastSeenAt, lastPunchAt });
+const visible = ({ _id, name, lastSeenAt, lastPunchAt, syncedUntil }) => ({ _id, name, lastSeenAt, lastPunchAt, syncedUntil });
 
 router.get('/', async (req, res, next) => {
   try {

@@ -110,7 +110,7 @@ router.post('/', canManage, dropSalaryInput, checkShift, checkManager, checkDevi
 
 router.patch('/:id', canManage, dropSalaryInput, checkShift, checkManager, checkDeviceUser, async (req, res, next) => {
   try {
-    const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','manager','workLocation','dateOfJoining','deviceUserId','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes','employmentType'];
+    const allowed = ['employeeName','contactNumber','email','cnic','designation','department','supervisor','manager','workLocation','dateOfJoining','deviceUserId','worksRemotely','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes','employmentType'];
     const updates = {};
     allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
     const before = await Employee.findOne({ _id: req.params.id, owner: req.companyOwnerId }).select('deviceUserId status').lean();
