@@ -6,14 +6,14 @@ const ProjectAssignment = require('../../models/ProjectAssignment');
 const ProjectTask = require('../../models/ProjectTask');
 const TestRun = require('../../models/TestRun');
 const { protect } = require('../../middleware/auth');
-const { checkLink, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
+const { area, can, checkLink, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
 const { bugEvent } = require('../../utils/development/events');
 const { taskEvent } = require('../../utils/projects/events');
 const { updateProgress } = require('../../utils/projects/progress');
 const { todayKey } = require('../../utils/calendar');
 
 const router = express.Router();
-router.use(protect, developmentOnly);
+router.use(protect, developmentOnly, area('bugs', 'view'));
 
 const REPORT = ['severity', 'steps', 'expected', 'actual', 'where', 'foundBy'];
 const PLAN = ['assignee', 'due', 'priority'];
@@ -26,14 +26,16 @@ router.get('/', route(async (req) => {
   const [tasks, assigned, people] = await Promise.all([
     ProjectTask.find({ project: { $in: ids }, kind: 'bug', $or: [{ status: { $ne: 'done' } }, { doneAt: { $gte: new Date(Date.now() - 90 * 86400000) } }] }).populate('project', 'name').populate('assignee', 'employeeName').populate('createdBy', 'name').sort('-createdAt').lean(),
     manages ? ProjectAssignment.find({ project: { $in: ids }, status: 'active' }).select('project employee').lean() : [],
-    manages ? Employee.find({ owner: req.companyOwnerId, status: 'active' }).select('employeeName designation').sort('employeeName').lean() : [],
+    manages ? Employee.find({ owner: req.companyOwnerId, status: 'active' }).select('employeeName designation designationRef').populate('designationRef', 'role access.bugs').sort('employeeName').lean() : [],
   ]);
   const reports = await BugReport.find({ task: { $in: tasks.map((t) => t._id) } }).populate('reportedBy retests.by', 'name').lean();
   return {
     today: todayKey(),
     manages,
+    canFix: can(req, 'bugs'),
     projects: projects.filter((p) => p.status !== 'cancelled').map(slim),
-    people: people.map((p) => ({ ...p, projects: assigned.filter((a) => same(a.employee, p)).map((a) => a.project) })),
+    // Whoever fixes bugs according to their designation is offered first.
+    people: people.map(({ designationRef: d, ...p }) => ({ ...p, fixes: d?.role === 'developer' && d.access?.bugs === 'full', projects: assigned.filter((a) => same(a.employee, p)).map((a) => a.project) })),
     bugs: tasks.map((t) => {
       const report = reports.find((r) => same(r.task, t._id));
       const fixesIt = same(t.assignee, req.user.employee);
@@ -46,7 +48,7 @@ router.get('/', route(async (req) => {
         // Tested since it was handed in.
         passed: status === 'review' && !!last?.ok && last.at >= t.submittedAt,
         canEdit: status !== 'done' && (manages || same(report?.reportedBy, req.user._id)),
-        canTake: status !== 'done' && !assignee && !manages && !!req.user.employee,
+        canTake: status !== 'done' && !assignee && !manages && !!req.user.employee && can(req, 'bugs'),
         canRetest: status === 'review' && !fixesIt,
         canExplain: fixesIt,
       };
@@ -68,7 +70,7 @@ router.post('/', route(async (req) => {
   checkLink(req.body.link);
   const manages = runsProjects(req.user);
   const report = new BugReport({ ...pick(req.body, REPORT), owner: req.companyOwnerId, project: project._id, reportedBy: req.user._id });
-  const plan = manages ? await readPlan(req) : { assignee: req.body.take === true ? req.user.employee : null };
+  const plan = manages ? await readPlan(req) : { assignee: req.body.take === true && can(req, 'bugs') ? req.user.employee : null };
   // A test that failed remembers its bug.
   const run = req.body.run ? await TestRun.findOne({ _id: req.body.run, project: project._id }) : null;
   const result = run?.results.id(req.body.result);
@@ -116,6 +118,7 @@ router.patch('/:id', route(async (req) => {
 
 router.post('/:id/take', route(async (req) => {
   await findBug(req);
+  if (!can(req, 'bugs')) throw fail(403, 'Your designation reports and tests bugs. Somebody else fixes them.');
   if (runsProjects(req.user) || !req.user.employee) throw fail(403, 'Choose who fixes it instead.');
   const taken = await ProjectTask.findOneAndUpdate({ _id: req.params.id, assignee: null, status: { $ne: 'done' } }, { assignee: req.user.employee });
   if (!taken) throw fail(409, 'Somebody else already has this bug.');

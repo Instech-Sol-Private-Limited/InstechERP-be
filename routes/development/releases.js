@@ -4,13 +4,13 @@ const ProjectTask = require('../../models/ProjectTask');
 const Release = require('../../models/Release');
 const TestRun = require('../../models/TestRun');
 const { protect } = require('../../middleware/auth');
-const { developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
+const { area, can, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
 const { releaseEvent } = require('../../utils/development/events');
 const { CHECKS, blockersOf } = require('../../utils/development/releases');
 const { todayKey } = require('../../utils/calendar');
 
 const router = express.Router();
-router.use(protect, developmentOnly);
+router.use(protect, developmentOnly, area('releases'));
 
 router.get('/', route(async (req) => {
   const projects = await myProjects(req);
@@ -24,6 +24,7 @@ router.get('/', route(async (req) => {
   return {
     today: todayKey(),
     manages: runsProjects(req.user),
+    canPrepare: can(req, 'releases'),
     projects: projects.filter((p) => ['active', 'paused'].includes(p.status)).map(slim),
     tasks: tasks.filter((t) => !shipped.has(String(t._id))),
     releases: await Promise.all(releases.map(async (r) => ({ ...r, runs: runs.filter((x) => same(x.release, r._id)), blockers: r.status === 'live' ? [] : await blockersOf({ ...r, tasks: r.tasks.map((t) => t._id), project: r.project._id }) }))),

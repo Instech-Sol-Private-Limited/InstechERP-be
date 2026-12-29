@@ -118,6 +118,9 @@ router.put('/targets', route(async (req) => {
 }));
 
 // Who can be given work.
-router.get('/people', route(async (req) => Employee.find({ owner: req.companyOwnerId, status: 'active' }).select('employeeName designation department').sort('employeeName').lean()));
+router.get('/people', route(async (req) => {
+  const people = await Employee.find({ owner: req.companyOwnerId, status: 'active' }).select('employeeName designation designationRef department').populate('designationRef', 'work').sort('employeeName').lean();
+  return people.map(({ designationRef, ...p }) => ({ ...p, work: designationRef?.work || [] }));
+}));
 
 module.exports = router;

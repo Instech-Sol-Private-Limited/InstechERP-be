@@ -16,7 +16,7 @@ const round = (n) => Math.round(n * 10) / 10;
 async function workload(owner, who, visible) {
   const today = todayKey();
   const until = addDays(today, DAYS - 1);
-  const people = await Employee.find({ $and: [{ owner, status: 'active' }, who] }).select('employeeName designation owner shift').sort('employeeName').lean();
+  const people = await Employee.find({ $and: [{ owner, status: 'active' }, who] }).select('employeeName designation designationRef owner shift').populate('designationRef', 'work').sort('employeeName').lean();
   const ids = people.map((p) => p._id);
   const [tasks, assignments, leaves] = await Promise.all([
     ProjectTask.find({ owner, assignee: { $in: ids }, status: { $ne: 'done' } }).select('title project assignee due estimateHours status blocked priority').populate('project', 'name status').sort('due').lean(),
@@ -43,6 +43,7 @@ async function workload(owner, who, visible) {
       _id: p._id,
       name: p.employeeName,
       designation: p.designation,
+      work: p.designationRef?.work || [],
       share: projects.reduce((s, a) => s + (a.allocationPercent || 0), 0),
       projects: [...new Set(projects.filter((a) => canSee.has(String(a.project._id))).map((a) => a.project.name))],
       open: open.length,

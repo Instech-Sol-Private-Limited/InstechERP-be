@@ -1,9 +1,10 @@
 // Starting points for a project plan. `at` is how far between the start and the deadline a milestone falls.
+// Each task has its kind of work, when it is clear (see work.js), so a manager sees who can do it.
 // Hours are left out on purpose: the people doing the work estimate it.
 const { addDays } = require('../calendar');
 
-const FIRST = { title: 'Brief and materials', at: 0.1, tasks: ['Read the brief and list open questions for the client', 'Collect logins and materials from the client'] };
-const LAST = { title: 'Launch', at: 1, tasks: ['Go through the launch checklist', 'Put it live', 'Hand over logins and show the client how to use it'] };
+const FIRST = { title: 'Brief and materials', at: 0.1, tasks: [['Read the brief and list open questions for the client'], ['Collect logins and materials from the client']] };
+const LAST = { title: 'Launch', at: 1, tasks: [['Go through the launch checklist'], ['Put it live'], ['Hand over logins and show the client how to use it']] };
 
 const PLANS = {
   website: {
@@ -11,9 +12,9 @@ const PLANS = {
     hint: 'WordPress, Webflow or custom',
     milestones: [
       FIRST,
-      { title: 'Home page design approved', at: 0.3, tasks: ['Set up hosting, theme and a test site', 'Design the home page', 'Show the home page to the client and collect changes'] },
-      { title: 'All pages built', at: 0.65, tasks: ['Build the home page', 'Build the other pages', 'Add the client\'s content', 'Set up forms and integrations'] },
-      { title: 'Tested and approved by the client', at: 0.9, tasks: ['Test on phones, tablets and all browsers', 'Set up titles, descriptions and analytics', 'Work through the client\'s changes'] },
+      { title: 'Home page design approved', at: 0.3, tasks: [['Set up hosting, theme and a test site'], ['Design the home page', 'design'], ['Show the home page to the client and collect changes']] },
+      { title: 'All pages built', at: 0.65, tasks: [['Build the home page', 'frontend'], ['Build the other pages', 'frontend'], ['Add the client\'s content', 'content'], ['Set up forms and integrations', 'backend']] },
+      { title: 'Tested and approved by the client', at: 0.9, tasks: [['Test on phones, tablets and all browsers', 'qa'], ['Set up titles, descriptions and analytics', 'seo'], ['Work through the client\'s changes']] },
       LAST,
     ],
   },
@@ -22,9 +23,9 @@ const PLANS = {
     hint: 'Shopify or WooCommerce',
     milestones: [
       FIRST,
-      { title: 'Design approved', at: 0.3, tasks: ['Set up the store and theme', 'Design the home, collection and product pages', 'Show the design to the client and collect changes'] },
-      { title: 'Store built', at: 0.65, tasks: ['Build the pages', 'Add products, variants and prices', 'Set up payments, shipping and taxes', 'Set up order emails'] },
-      { title: 'Tested and approved by the client', at: 0.9, tasks: ['Place test orders with every way to pay', 'Test on phones, tablets and all browsers', 'Check that ads and analytics count a sale', 'Work through the client\'s changes'] },
+      { title: 'Design approved', at: 0.3, tasks: [['Set up the store and theme', 'shopify'], ['Design the home, collection and product pages', 'design'], ['Show the design to the client and collect changes']] },
+      { title: 'Store built', at: 0.65, tasks: [['Build the pages', 'shopify'], ['Add products, variants and prices', 'shopify'], ['Set up payments, shipping and taxes', 'shopify'], ['Set up order emails', 'shopify']] },
+      { title: 'Tested and approved by the client', at: 0.9, tasks: [['Place test orders with every way to pay', 'qa'], ['Test on phones, tablets and all browsers', 'qa'], ['Check that ads and analytics count a sale', 'seo'], ['Work through the client\'s changes']] },
       LAST,
     ],
   },
@@ -33,9 +34,9 @@ const PLANS = {
     hint: 'Custom development',
     milestones: [
       FIRST,
-      { title: 'Screens and data agreed', at: 0.25, tasks: ['Write down the screens and who can do what', 'Design the main screens', 'Plan the database and the integrations'] },
-      { title: 'First working version', at: 0.6, tasks: ['Set up the code, database and a test server', 'Build sign-in and roles', 'Build the main features'] },
-      { title: 'Complete and tested', at: 0.9, tasks: ['Build the remaining features', 'Review the code', 'Test every role from start to finish', 'Work through the client\'s changes'] },
+      { title: 'Screens and data agreed', at: 0.25, tasks: [['Write down the screens and who can do what', 'analysis'], ['Design the main screens', 'design'], ['Plan the database and the integrations', 'backend']] },
+      { title: 'First working version', at: 0.6, tasks: [['Set up the code, database and a test server', 'devops'], ['Build sign-in and roles', 'backend'], ['Build the main features']] },
+      { title: 'Complete and tested', at: 0.9, tasks: [['Build the remaining features'], ['Review the code'], ['Test every role from start to finish', 'qa'], ['Work through the client\'s changes']] },
       LAST,
     ],
   },

@@ -6,7 +6,9 @@ const JobOpening = require('../models/JobOpening');
 const User = require('../models/User');
 const { protect, restrictTo } = require('../middleware/auth');
 const { fail, finalSay, hrOnly, pick, route, runsHr, same } = require('../utils/hr/access');
+const { designationNamed, designationsOf } = require('../utils/hr/designations');
 const { startJourney } = require('../utils/hr/journeys');
+const { openLogin } = require('../utils/hr/logins');
 const { addMonths, isDateKey, todayKey } = require('../utils/calendar');
 const { emitEvent } = require('../utils/events');
 const { employeeEvent } = require('../utils/recordEvents');
@@ -70,20 +72,25 @@ router.get('/', route(async (req) => {
 }));
 
 router.get('/options', route(async (req) => {
-  const [staff, departments] = await Promise.all([
+  const [designations, staff, departments] = await Promise.all([
+    designationsOf(req.companyOwnerId),
     User.find({ $or: [{ companyOwner: req.companyOwnerId }, { _id: req.companyOwnerId }], role: { $in: INTERVIEWER_ROLES }, status: 'active' }).select('name role').sort('name').lean(),
     Employee.distinct('department', { owner: req.companyOwnerId, status: 'active' }),
   ]);
-  return { managers: staff.filter((s) => MANAGER_ROLES.includes(s.role)), interviewers: staff, departments: departments.filter(Boolean).sort() };
+  return { designations: designations.filter((d) => d.active).map((d) => pick(d, ['_id', 'name', 'department', 'role'])), managers: staff.filter((s) => MANAGER_ROLES.includes(s.role)), interviewers: staff, departments: [...new Set([...departments, ...designations.map((d) => d.department)])].filter(Boolean).sort() };
 }));
 
-const OPENING_FIELDS = ['title', 'department', 'manager', 'positions', 'employmentType', 'location', 'reason', 'why', 'description', 'criteria', 'neededBy'];
+const OPENING_FIELDS = ['title', 'designation', 'department', 'manager', 'positions', 'employmentType', 'location', 'reason', 'why', 'description', 'criteria', 'neededBy'];
 async function readOpening(req) {
   const data = pick(req.body, canSeeSalaries(req.user) ? [...OPENING_FIELDS, 'salaryMin', 'salaryMax'] : OPENING_FIELDS);
   if (data.criteria) data.criteria = [...new Set([].concat(data.criteria).map((c) => String(c).trim()).filter(Boolean))].slice(0, 12);
   if (data.manager !== undefined) {
     data.manager = data.manager || null;
     if (data.manager && !(await User.exists({ _id: data.manager, companyOwner: req.companyOwnerId, role: { $in: MANAGER_ROLES } }))) throw fail(404, 'Manager not found.');
+  }
+  if (data.designation !== undefined) {
+    data.designation = data.designation || null;
+    if (data.designation && !(await designationsOf(req.companyOwnerId)).some((d) => same(d, data.designation))) throw fail(404, 'Choose a designation from the list.');
   }
   for (const key of ['salaryMin', 'salaryMax']) if (data[key] === '') data[key] = null;
   if (data.salaryMin && data.salaryMax && Number(data.salaryMin) > Number(data.salaryMax)) throw fail(400, 'The lowest salary is above the highest.');
@@ -310,6 +317,7 @@ router.post('/candidates/:id/hire', hrOnly, route(async (req) => {
   if (candidate.stage !== 'offer' || candidate.offer.status !== 'accepted') throw fail(409, 'The offer has to be accepted first.');
   if (candidate.email && (await Employee.exists({ owner: req.companyOwnerId, email: candidate.email, status: 'active' }))) throw fail(409, 'An active employee already has this email.');
   const { joiningDate, probationMonths, salary } = candidate.offer;
+  const designation = opening.designation ? (await designationsOf(req.companyOwnerId)).find((d) => same(d, opening.designation)) : await designationNamed(req.companyOwnerId, opening.title);
   const now = new Date();
   // Claimed first, so two clicks cannot create two employees.
   const claimed = await Candidate.findOneAndUpdate(
@@ -325,8 +333,9 @@ router.post('/candidates/:id/hire', hrOnly, route(async (req) => {
       employeeName: candidate.name,
       email: candidate.email,
       contactNumber: candidate.phone,
-      designation: opening.title,
-      department: opening.department,
+      designation: designation?.name || opening.title,
+      designationRef: designation?._id || null,
+      department: opening.department || designation?.department || '',
       manager: opening.manager,
       workLocation: opening.location,
       employmentType: opening.employmentType,
@@ -340,12 +349,14 @@ router.post('/candidates/:id/hire', hrOnly, route(async (req) => {
     throw err;
   }
   claimed.employee = employee._id;
+  // The answer has the one-time password, which is not kept anywhere.
+  const login = await openLogin({ employee, actor: req.user });
   const journey = await startJourney({ owner: req.companyOwnerId, user: req.user, kind: 'onboarding', employee, date: joiningDate });
   if ((await Candidate.countDocuments({ opening: opening._id, stage: 'hired' })) >= opening.positions) await JobOpening.updateOne({ _id: opening._id }, { status: 'filled', closedAt: now });
   employeeEvent('people.employee_added', employee, { owner: req.companyOwnerId, actor: req.user._id });
   announceStage(req, { candidate: claimed, opening });
   emitEvent('hr.candidate.hired', eventFor(req, claimed, { position: opening.title, joiningDate }));
-  return { employee: employee._id, journey: journey._id };
+  return { employee: employee._id, journey: journey._id, login };
 }));
 
 router.delete('/candidates/:id', hrOnly, route(async (req) => {

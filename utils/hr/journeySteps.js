@@ -21,7 +21,7 @@ const DEFAULT_STEPS = {
     step(-3, 'hr', 'Prepare the laptop, desk and access card, and write them down under Company property'),
     step(-3, 'manager', 'Prepare a 30, 60 and 90 day plan with clear goals'),
     step(-2, 'manager', 'Tell the team who is joining, and choose a buddy'),
-    step(-1, 'hr', 'Create the company email and the portal login'),
+    step(-1, 'hr', 'Create the company email, and hand over the ERP sign-in details'),
     step(-1, 'manager', 'Ask for access to code, project tools and chat, only what the job needs'),
     step(0, 'hr', 'Welcome them, show the office and add them to the attendance device'),
     step(0, 'hr', 'Set their shift, manager and probation end date'),

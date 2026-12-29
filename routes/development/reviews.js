@@ -2,21 +2,21 @@
 const express = require('express');
 const CodeReview = require('../../models/CodeReview');
 const ProjectTask = require('../../models/ProjectTask');
-const User = require('../../models/User');
 const { protect } = require('../../middleware/auth');
-const { developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
+const { area, can, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
 const { reviewEvent } = require('../../utils/development/events');
 const { isLate, lastRound, newRound } = require('../../utils/development/reviews');
+const { reviewersIn } = require('../../utils/development/team');
 const { inCompany } = require('../../automation/context');
 
 const router = express.Router();
-router.use(protect, developmentOnly);
+router.use(protect, developmentOnly, area('reviews'));
 
 const isAuthor = (req, review) => same(review.author, req.user._id);
 // Whoever was asked, or somebody who runs the project. Nobody approves their own code.
 const canAnswer = (req, review) => review.status === 'waiting' && !isAuthor(req, review) && (same(review.reviewer, req.user._id) || (review.onProject && runsProjects(req.user)));
 
-const reviewersOf = (req) => User.find({ ...inCompany(req.companyOwnerId), role: { $in: ['developer', 'project_manager', 'operations_manager', 'superadmin'] }, _id: { $ne: req.user._id } }).select('name role').sort('role name').lean();
+const reviewersOf = (req) => reviewersIn({ ...inCompany(req.companyOwnerId), _id: { $ne: req.user._id } });
 
 router.get('/', route(async (req) => {
   const projects = await myProjects(req);
@@ -29,6 +29,7 @@ router.get('/', route(async (req) => {
   ]);
   return {
     projects: projects.filter((p) => p.status === 'active').map(slim),
+    canAsk: can(req, 'reviews'),
     reviewers,
     tasks,
     reviews: rows.filter((r) => r.project).map((r) => {

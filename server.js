@@ -32,6 +32,7 @@ app.use('/api/payrolls', require('./routes/payrolls'));
 app.use('/api/payroll-runs', require('./routes/payrollRuns'));
 app.use('/api/reports', require('./routes/reports'));
 app.use('/api/employees', require('./routes/employees'));
+app.use('/api/designations', require('./routes/designations'));
 app.use('/api/users', require('./routes/users'));
 app.use('/api/project-manager', require('./routes/projectManager'));
 app.use('/api/attendance', require('./routes/people').attendance);

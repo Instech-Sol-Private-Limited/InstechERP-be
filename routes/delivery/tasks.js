@@ -15,11 +15,11 @@ const { updateProgress } = require('../../utils/projects/progress');
 const router = express.Router();
 router.use(protect, projectsOnly);
 
-const FIELDS = ['title', 'details', 'kind', 'milestone', 'assignee', 'priority', 'estimateHours', 'due', 'status', 'blocked', 'link'];
+const FIELDS = ['title', 'details', 'kind', 'work', 'milestone', 'assignee', 'priority', 'estimateHours', 'due', 'status', 'blocked', 'link'];
 
 async function readTask(req, project) {
   const values = pick(req.body, FIELDS);
-  for (const key of ['milestone', 'assignee', 'estimateHours', 'due']) if (values[key] === '') values[key] = null;
+  for (const key of ['work', 'milestone', 'assignee', 'estimateHours', 'due']) if (values[key] === '') values[key] = null;
   noPasswords(values.title, values.details, values.blocked);
   if (values.link && !/^https?:\/\/\S+$/.test(values.link)) throw fail(400, 'A link starts with https://');
   if (values.assignee && !(await Employee.exists({ _id: values.assignee, owner: req.companyOwnerId, status: 'active' }))) throw fail(404, 'Choose an active employee.');

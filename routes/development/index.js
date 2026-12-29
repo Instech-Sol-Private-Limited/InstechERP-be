@@ -7,9 +7,10 @@ const DeveloperSkill = require('../../models/DeveloperSkill');
 const DevelopmentTargets = require('../../models/DevelopmentTargets');
 const ProjectTask = require('../../models/ProjectTask');
 const Release = require('../../models/Release');
+const TestRun = require('../../models/TestRun');
 const TimeLog = require('../../models/TimeLog');
 const { protect } = require('../../middleware/auth');
-const { developmentOnly, fail, myProjects, noPasswords, pick, route, runsProjects, same } = require('../../utils/development/access');
+const { can, developmentOnly, fail, myProjects, noPasswords, pick, route, runsProjects, same } = require('../../utils/development/access');
 const { FIGURES, developmentFigures } = require('../../utils/development/metrics');
 const { isLate, lastRound } = require('../../utils/development/reviews');
 const { developersOf } = require('../../utils/development/team');
@@ -50,7 +51,8 @@ router.get('/today', route(async (req) => {
 
   if (!runsProjects(req.user)) {
     const employee = req.user.employee;
-    const [reviews, tasks, bugs, releases, update, previous, logs] = await Promise.all([
+    const tests = can(req, 'testing');
+    const [reviews, tasks, bugs, releases, update, previous, logs, runs] = await Promise.all([
       CodeReview.find({ owner, status: { $in: ['waiting', 'changes', 'approved'] }, $or: [{ reviewer: req.user._id }, { author: req.user._id }] }).populate('project author', 'name').populate('task', 'status').sort('createdAt').lean(),
       ProjectTask.find({ owner, assignee: employee, project: { $in: ids }, status: { $ne: 'done' } }).select('title project status due priority blocked checkNote returned kind').sort('due').lean(),
       toRetest(ids),
@@ -58,14 +60,16 @@ router.get('/today', route(async (req) => {
       DailyUpdate.findOne({ employee, day: today }).lean(),
       DailyUpdate.findOne({ employee, day: { $lt: today, $gte: addDays(today, -7) } }).sort('-day').lean(),
       TimeLog.find({ owner, employee, date: { $gte: new Date(`${addDays(today, -4)}T00:00:00Z`) }, status: { $nin: ['draft', 'rejected'] } }).select('taskTitle date').sort('-date').lean(),
+      tests ? TestRun.find({ project: { $in: ids }, finishedAt: null, $or: [{ createdBy: req.user._id }, { release: { $ne: null } }] }).select('title project').sort('createdAt').lean() : [],
     ]);
     // Somebody waiting for you comes before your own work.
-    for (const r of reviews.filter((x) => x.status === 'waiting' && same(x.reviewer, req.user._id))) push(`Review the code: ${r.title}`, `${r.project?.name}, asked by ${r.author?.name || 'a colleague'}, answer by`, at('reviews', r._id), { late: isLate(r, today), day: lastRound(r).answerBy });
+    for (const r of reviews.filter((x) => x.status === 'waiting' && same(x.reviewer, req.user._id) && can(req, 'reviews'))) push(`Review the code: ${r.title}`, `${r.project?.name}, asked by ${r.author?.name || 'a colleague'}, answer by`, at('reviews', r._id), { late: isLate(r, today), day: lastRound(r).answerBy });
     for (const r of reviews.filter((x) => x.status === 'changes' && same(x.author, req.user._id))) push(`Change your code: ${r.title}`, lastRound(r).note.slice(0, 160), at('reviews', r._id));
     for (const r of reviews.filter((x) => x.status === 'approved' && same(x.author, req.user._id) && x.task?.status === 'in_progress')) push(`Code approved: ${r.title}`, 'Hand in the task when it is ready', '/portal?tab=work');
     for (const t of tasks.filter((x) => x.status === 'in_progress' && x.checkNote)) push(`Sent back: ${t.title}`, t.checkNote.slice(0, 160), '/portal?tab=work');
-    for (const b of bugs.filter((x) => !x.passed && !same(x.assignee, employee) && same(x.reportedBy, req.user._id))) push(`Test the fix: ${b.title}`, nameOf(projects, b.project), at('bugs', b._id));
-    for (const r of releases) push(r.status === 'approved' ? `Put ${r.version} live` : `Release ${r.version} came back`, r.status === 'approved' ? `${nameOf(projects, r.project)}, approved` : r.returnNote.slice(0, 160), at('releases', r._id), r.status === 'approved' ? { late: !!r.plannedFor && r.plannedFor < today, day: r.plannedFor } : {});
+    for (const b of bugs.filter((x) => !x.passed && !same(x.assignee, employee) && (tests || same(x.reportedBy, req.user._id)) && can(req, 'bugs', 'view'))) push(`Test the fix: ${b.title}`, nameOf(projects, b.project), at('bugs', b._id));
+    for (const r of runs) push(`Finish the test run: ${r.title}`, nameOf(projects, r.project), `${at('testing', r._id)}&project=${r.project}`);
+    for (const r of can(req, 'releases') ? releases : []) push(r.status === 'approved' ? `Put ${r.version} live` : `Release ${r.version} came back`, r.status === 'approved' ? `${nameOf(projects, r.project)}, approved` : r.returnNote.slice(0, 160), at('releases', r._id), r.status === 'approved' ? { late: !!r.plannedFor && r.plannedFor < today, day: r.plannedFor } : {});
 
     // A first version of today's update, from what is known already.
     const lastDay = logs.map((l) => l.date.toISOString().slice(0, 10)).find((d) => d < today);

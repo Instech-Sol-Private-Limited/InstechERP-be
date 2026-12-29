@@ -10,6 +10,7 @@ const { protect } = require('../middleware/auth');
 const { fail, hrOnly, pick, route, runsHr } = require('../utils/hr/access');
 const { DEFAULT_STEPS, KINDS } = require('../utils/hr/journeySteps');
 const { canTick, closeIfDone, describe, ownsStep, startJourney, stepsOf } = require('../utils/hr/journeys');
+const { openLogin } = require('../utils/hr/logins');
 const { addDays, isDateKey, todayKey } = require('../utils/calendar');
 const { emitEvent } = require('../utils/events');
 const { employeeEvent } = require('../utils/recordEvents');
@@ -116,7 +117,9 @@ router.post('/', route(async (req) => {
   const exit = kind === 'offboarding' ? readExit({ reason: '', ...req.body }) : undefined;
   const journey = await startJourney({ owner: req.companyOwnerId, user: req.user, kind, employee, date, exit });
   if (kind === 'onboarding' && !employee.dateOfJoining) await Employee.updateOne({ _id: employee._id }, { dateOfJoining: new Date(date) });
-  return journey;
+  // Someone who has no login yet gets one, with its one-time password in the answer.
+  const login = kind === 'onboarding' ? await openLogin({ employee: { ...employee, dateOfJoining: employee.dateOfJoining || new Date(date) }, actor: req.user }) : null;
+  return { ...journey.toObject(), login: login?.state === 'exists' ? null : login };
 }, 201));
 
 const findActive = async (req, kind) => {
