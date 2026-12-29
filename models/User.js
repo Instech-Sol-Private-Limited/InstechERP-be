@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const { ROLES, hasFullAccess, isPortalRole } = require('../utils/roles');
 
 const permissionSchema = new mongoose.Schema({
   projects: { type: Boolean, default: false },
@@ -20,10 +21,11 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: [true, 'Password is required'], minlength: [6, 'Password must be at least 6 characters'], select: false },
     currency: { type: String, default: 'USD', enum: ['USD', 'EUR', 'GBP', 'PKR', 'INR', 'CAD', 'AUD'] },
     avatar: { type: String, default: null },
-    role: { type: String, enum: ['superadmin', 'admin', 'hr', 'project_manager', 'accountant', 'employee'], default: 'admin' },
+    role: { type: String, enum: ROLES, default: 'admin' },
     permissions: { type: permissionSchema, default: () => ({}) },
     status: { type: String, enum: ['active', 'disabled'], default: 'active' },
-    // Set for the employee role: the HR record this login belongs to.
+    // The HR record this login belongs to. Always set for portal logins; for staff it opens
+    // their own timesheet and leave.
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },
     companyOwner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
@@ -32,7 +34,7 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.pre('validate', function (next) {
-  if (this.role === 'superadmin') {
+  if (hasFullAccess(this)) {
     this.permissions = { projects: true, payments: true, expenses: true, payrolls: true, employees: true, users: true, reports: true, resources: true, timeLogs: true };
   }
   if (this.role === 'hr') {
@@ -45,7 +47,8 @@ userSchema.pre('validate', function (next) {
     // Projects and employees are view-only for this role; the routes enforce that.
     this.permissions = { projects: true, payments: true, expenses: true, payrolls: true, employees: true, users: false, reports: true, resources: false, timeLogs: false };
   }
-  if (this.role === 'employee') {
+  if (isPortalRole(this.role) || this.role === 'bd_manager') {
+    // These work through their own pages (portal, team, approvals), which check the role.
     this.permissions = { projects: false, payments: false, expenses: false, payrolls: false, employees: false, users: false, reports: false, resources: false, timeLogs: false };
   }
   if (this.role === 'admin') {

@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Employee = require('../models/Employee');
+const { hasFullAccess, isPortalRole } = require('../utils/roles');
 
 const protect = async (req, res, next) => {
   try {
@@ -11,7 +12,7 @@ const protect = async (req, res, next) => {
     const user = await User.findById(decoded.id).select('-password');
     if (!user) return res.status(401).json({ success: false, message: 'User no longer exists.' });
     if (user.status === 'disabled') return res.status(403).json({ success: false, message: 'Your account is disabled.' });
-    if (user.role === 'employee' && !(await Employee.exists({ _id: user.employee, status: 'active' }))) {
+    if (isPortalRole(user.role) && !(await Employee.exists({ _id: user.employee, status: 'active' }))) {
       return res.status(403).json({ success: false, message: 'Your employee record is no longer active.' });
     }
     req.user = user;
@@ -24,13 +25,14 @@ const protect = async (req, res, next) => {
   }
 };
 
+// Whatever the Super Admin may do, the Operations Manager may do too.
 const restrictTo = (...roles) => (req, res, next) => {
-  if (!req.user || !roles.includes(req.user.role)) return res.status(403).json({ success: false, message: 'You do not have permission to perform this action.' });
+  if (!roles.includes(req.user?.role) && !(roles.includes('superadmin') && hasFullAccess(req.user))) return res.status(403).json({ success: false, message: 'You do not have permission to perform this action.' });
   next();
 };
 
 const requirePermission = (permission) => (req, res, next) => {
-  if (req.user?.role === 'superadmin' || req.user?.permissions?.[permission]) return next();
+  if (hasFullAccess(req.user) || req.user?.permissions?.[permission]) return next();
   return res.status(403).json({ success: false, message: `Missing ${permission} permission.` });
 };
 

@@ -2,46 +2,74 @@ const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
+const Employee = require('../models/Employee');
+const Kpi = require('../models/Kpi');
 const Project = require('../models/Project');
 const Payment = require('../models/Payment');
 const { protect, restrictTo } = require('../middleware/auth');
+const { STAFF_ROLES, MANAGER_ROLES, isPortalRole } = require('../utils/roles');
 
 router.use(protect, restrictTo('superadmin'));
 
+const ofCompany = (req) => ({ $or: [{ companyOwner: req.companyOwnerId }, { createdBy: req.companyOwnerId }] });
+// Only the Super Admin can touch the Super Admin's account.
+const isProtected = (req, target) => target.role === 'superadmin' && !target._id.equals(req.user._id);
+const teamMessage = (count) => `They still manage ${count} ${count === 1 ? 'person' : 'people'}. Give them another manager first.`;
+
+// Links a staff login to that person's employee record, for their own timesheet and leave.
+const checkEmployee = async (req, res, next) => {
+  try {
+    if (req.body.employee === undefined) return next();
+    req.body.employee = req.body.employee || null;
+    if (!req.body.employee) return next();
+    const employee = await Employee.findOne({ _id: req.body.employee, owner: req.companyOwnerId }).select('manager').lean();
+    if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
+    if (await User.exists({ employee: employee._id, _id: { $ne: req.params.id } })) return res.status(409).json({ success: false, message: 'This employee already has another login.' });
+    if (req.params.id && String(employee.manager) === req.params.id) return res.status(409).json({ success: false, message: 'They cannot be their own manager. Change the manager on the employee record first.' });
+    next();
+  } catch (err) { next(err); }
+};
+
 router.get('/', async (req, res, next) => {
   try {
-    const users = await User.find({ $or: [{ _id: req.user._id }, { companyOwner: req.user._id }, { createdBy: req.user._id }] }).select('-password').sort('-createdAt');
+    const users = await User.find({ $or: [{ _id: req.companyOwnerId }, ...ofCompany(req).$or] }).select('-password').sort('-createdAt');
     res.json({ success: true, data: users });
   } catch (err) { next(err); }
 });
 
-router.post('/', [
+router.post('/', checkEmployee, [
   body('name').trim().notEmpty().withMessage('Name is required'),
   body('email').isEmail().withMessage('Valid email is required').normalizeEmail(),
   body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
-  body('role').isIn(['admin','hr','project_manager','accountant']).withMessage('Only admin, HR, Project Manager, or Accountant accounts can be created here'),
+  body('role').isIn(STAFF_ROLES).withMessage('Choose a staff role. Portal logins are created from the employee record'),
 ], async (req, res, next) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
     const existing = await User.findOne({ email: req.body.email });
     if (existing) return res.status(409).json({ success: false, message: 'Email already registered.' });
-    const user = await User.create({ ...req.body, companyOwner: req.user._id, createdBy: req.user._id, permissions: req.body.permissions || undefined });
+    const user = await User.create({ ...req.body, companyOwner: req.companyOwnerId, createdBy: req.user._id, permissions: req.body.permissions || undefined });
     res.status(201).json({ success: true, data: user });
   } catch (err) { next(err); }
 });
 
-router.patch('/:id', [
-  body('role').optional().isIn(['admin','hr','project_manager','accountant']).withMessage('Only admin, HR, Project Manager, or Accountant roles can be assigned'),
+router.patch('/:id', checkEmployee, [
+  body('role').optional().isIn(STAFF_ROLES).withMessage('Choose a staff role'),
   body('password').optional({ checkFalsy: true }).isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
 ], async (req, res, next) => {
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, message: errors.array()[0].msg, errors: errors.array() });
-    const target = await User.findOne({ _id: req.params.id, $or: [{ companyOwner: req.user._id }, { createdBy: req.user._id }] });
+    const target = await User.findOne({ _id: req.params.id, ...ofCompany(req) });
     if (!target) return res.status(404).json({ success: false, message: 'User not found or cannot be edited.' });
-    if (target.role === 'employee' && req.body.role && req.body.role !== 'employee') return res.status(400).json({ success: false, message: 'Create a separate staff account instead of changing an employee login.' });
+    if (isProtected(req, target)) return res.status(403).json({ success: false, message: 'Only the Super Admin can change this account.' });
+    if (isPortalRole(target.role) && req.body.role) return res.status(400).json({ success: false, message: 'Create a separate staff account instead of changing an employee login.' });
+    if (MANAGER_ROLES.includes(target.role) && req.body.role && !MANAGER_ROLES.includes(req.body.role)) {
+      const team = await Employee.countDocuments({ manager: target._id });
+      if (team) return res.status(409).json({ success: false, message: teamMessage(team) });
+    }
     const allowed = ['name','currency','role','permissions','status'];
+    if (!isPortalRole(target.role)) allowed.push('employee');
     allowed.forEach((k) => { if (req.body[k] !== undefined) target[k] = req.body[k]; });
     if (target.isModified('role') && req.body.permissions === undefined) target.permissions = {}; // fall back to the new role's defaults
     if (req.body.password) target.password = req.body.password;
@@ -52,14 +80,18 @@ router.patch('/:id', [
 
 router.delete('/:id', async (req, res, next) => {
   try {
-    const target = await User.findOne({ _id: req.params.id, $or: [{ companyOwner: req.user._id }, { createdBy: req.user._id }] });
+    const target = await User.findOne({ _id: req.params.id, ...ofCompany(req) });
     if (!target || target._id.equals(req.user._id)) return res.status(404).json({ success: false, message: 'User not found or cannot be deleted.' });
+    if (isProtected(req, target) || target._id.equals(req.companyOwnerId)) return res.status(403).json({ success: false, message: 'The Super Admin account cannot be deleted.' });
+    const team = await Employee.countDocuments({ manager: target._id });
+    if (team) return res.status(409).json({ success: false, message: teamMessage(team) });
     // Projects and payments are looked up through their creator, so hand them to the
     // company owner first. Otherwise they disappear from every list and report.
     await Promise.all([
-      Project.updateMany({ user: target._id }, { user: req.user._id }),
-      Payment.updateMany({ user: target._id }, { user: req.user._id }),
+      Project.updateMany({ user: target._id }, { user: req.companyOwnerId }),
+      Payment.updateMany({ user: target._id }, { user: req.companyOwnerId }),
       Project.updateMany({ projectManagers: target._id }, { $pull: { projectManagers: target._id } }),
+      Kpi.deleteMany({ manager: target._id }),
     ]);
     await User.deleteOne({ _id: target._id });
     res.json({ success: true, message: 'User deleted.' });

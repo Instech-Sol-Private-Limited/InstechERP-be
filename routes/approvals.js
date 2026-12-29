@@ -1,0 +1,65 @@
+// The requests a manager, HR, Accounts or the Operations Manager has a say in.
+const express = require('express');
+const Employee = require('../models/Employee');
+const User = require('../models/User');
+const { protect, restrictTo } = require('../middleware/auth');
+const { MODELS, adoptOldLeave, canDecide, canWithdraw, isWaitingFor, decide } = require('../utils/approvals');
+const { STAGE_ROLE } = require('../utils/approvalStages');
+const { MANAGER_ROLES, STAFF_ROLES, hasFullAccess } = require('../utils/roles');
+
+const router = express.Router();
+router.use(protect, restrictTo('superadmin', ...STAFF_ROLES));
+
+// Everything the user may look at: their team's requests, and those that pass their own step.
+async function scopeFor(req) {
+  const filter = { owner: req.companyOwnerId };
+  if (hasFullAccess(req.user) || req.user.role === 'admin') return filter;
+  const team = await Employee.find({ owner: req.companyOwnerId, manager: req.user._id }).distinct('_id');
+  const stage = Object.keys(STAGE_ROLE).find((s) => STAGE_ROLE[s] === req.user.role);
+  return { ...filter, $or: [{ employee: { $in: team } }, ...(stage ? [{ 'steps.stage': stage }] : [])] };
+}
+
+async function load(req, kind, extra, limit) {
+  const query = MODELS[kind].find({ $and: [await scopeFor(req), extra] })
+    .populate({ path: 'employee', select: 'employeeName designation department manager', populate: { path: 'manager', select: 'name' } })
+    .populate('steps.by', 'name')
+    .sort('-createdAt')
+    .limit(limit);
+  if (kind === 'expense') query.populate('requestedBy', 'name role');
+  const rows = await query.lean();
+  return rows.map((r) => ({ ...r, kind, canDecide: canDecide(req.user, r, r.employee), canWithdraw: canWithdraw(req.user, kind, r) }));
+}
+
+const waitingFor = async (req) => {
+  await adoptOldLeave(req.companyOwnerId);
+  const staff = await User.find({ companyOwner: req.companyOwnerId, role: { $in: MANAGER_ROLES }, status: 'active' }).select('role employee').lean();
+  const rows = (await Promise.all(Object.keys(MODELS).map((kind) => load(req, kind, { status: 'pending' }, 1000)))).flat();
+  return rows.filter((r) => isWaitingFor(req.user, r, r.employee, staff));
+};
+
+router.get('/', async (req, res, next) => {
+  try {
+    const waiting = await waitingFor(req);
+    const ids = new Set(waiting.map((r) => String(r._id)));
+    const all = (await Promise.all(Object.keys(MODELS).map((kind) => load(req, kind, {}, 200)))).flat();
+    const byDate = (a, b) => b.createdAt - a.createdAt;
+    res.json({ success: true, data: { waiting: waiting.sort((a, b) => a.createdAt - b.createdAt), others: all.filter((r) => !ids.has(String(r._id))).sort(byDate) } });
+  } catch (err) { next(err); }
+});
+
+router.get('/count', async (req, res, next) => {
+  try {
+    res.json({ success: true, data: { waiting: (await waitingFor(req)).length } });
+  } catch (err) { next(err); }
+});
+
+router.patch('/:kind/:id', async (req, res, next) => {
+  try {
+    const { decision, comment } = req.body;
+    if (decision === 'rejected' && !String(comment || '').trim()) return res.status(400).json({ success: false, message: 'Say why, so they know what to change.' });
+    const data = await decide({ kind: req.params.kind, id: req.params.id, owner: req.companyOwnerId, user: req.user, decision, comment: comment || '' });
+    res.json({ success: true, data });
+  } catch (err) { next(err); }
+});
+
+module.exports = router;

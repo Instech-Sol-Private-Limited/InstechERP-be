@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { approvalFields } = require('../utils/approvalStages');
 
 const leaveRequestSchema = new mongoose.Schema(
   {
@@ -9,7 +10,8 @@ const leaveRequestSchema = new mongoose.Schema(
     endDate: { type: String, required: true },
     days: { type: Number, required: true, min: 1 }, // working days of the employee's shift
     reason: { type: String, trim: true, maxlength: 500, default: '' },
-    status: { type: String, enum: ['pending', 'approved', 'rejected', 'cancelled'], default: 'pending' },
+    ...approvalFields,
+    // The answer that settled it.
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     reviewedAt: { type: Date, default: null },
     reviewComment: { type: String, trim: true, maxlength: 500, default: '' },

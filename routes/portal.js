@@ -7,12 +7,21 @@ const Attendance = require('../models/Attendance');
 const LeaveRequest = require('../models/LeaveRequest');
 const ProjectAssignment = require('../models/ProjectAssignment');
 const TimeLog = require('../models/TimeLog');
-const { protect, restrictTo } = require('../middleware/auth');
+const PerformanceReview = require('../models/PerformanceReview');
+const { protect } = require('../middleware/auth');
+const { startApproval } = require('../utils/approvals');
+const { withScore } = require('../utils/performance');
 const { shiftFor, workingDaysOf, shiftMoment } = require('../utils/shifts');
 const { monthlyTimesheet } = require('../utils/timesheet');
 const { todayKey, isDateKey, isMonthKey, workingDays } = require('../utils/calendar');
 
-router.use(protect, restrictTo('employee'));
+// Staff such as managers can use it too, once their login is linked to their employee record.
+router.use(protect, async (req, res, next) => {
+  try {
+    if (req.user.employee && await Employee.exists({ _id: req.user.employee, owner: req.companyOwnerId, status: 'active' })) return next();
+    res.status(403).json({ success: false, message: 'Your login is not linked to an employee record.' });
+  } catch (err) { next(err); }
+});
 
 const mine = (req) => ({ owner: req.companyOwnerId, employee: req.user.employee });
 const myShift = async (req) => shiftFor(await Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('owner shift').lean());
@@ -23,7 +32,7 @@ router.get('/', async (req, res, next) => {
     const shift = await myShift(req);
     const today = shiftMoment(shift).date;
     const [profile, attendanceToday, pendingLeaves, approvedLeaves, assignments] = await Promise.all([
-      Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('employeeName email contactNumber designation department supervisor workLocation dateOfJoining deviceUserId').lean(),
+      Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('employeeName email contactNumber designation department supervisor manager workLocation dateOfJoining deviceUserId').populate('manager', 'name').lean(),
       Attendance.findOne({ ...mine(req), date: today }).lean(),
       LeaveRequest.countDocuments({ ...mine(req), status: 'pending' }),
       LeaveRequest.find({ ...mine(req), status: 'approved', startDate: { $gte: `${today.slice(0, 4)}-01-01`, $lte: `${today.slice(0, 4)}-12-31` } }).select('type days').lean(),
@@ -83,7 +92,7 @@ router.post('/attendance/check-out', portalClockOnly, async (req, res, next) => 
 
 router.get('/leaves', async (req, res, next) => {
   try {
-    const leaves = await LeaveRequest.find(mine(req)).populate('reviewedBy', 'name').sort('-startDate').lean();
+    const leaves = await LeaveRequest.find(mine(req)).populate('reviewedBy', 'name').populate('steps.by', 'name').sort('-startDate').lean();
     res.json({ success: true, data: leaves });
   } catch (err) { next(err); }
 });
@@ -98,18 +107,17 @@ router.post('/leaves', async (req, res, next) => {
     if (!days) return res.status(400).json({ success: false, message: 'None of these dates are working days on your shift.' });
     const overlap = await LeaveRequest.exists({ ...mine(req), status: { $in: ['pending', 'approved'] }, startDate: { $lte: endDate }, endDate: { $gte: startDate } });
     if (overlap) return res.status(409).json({ success: false, message: 'You already have a leave request for some of these dates.' });
-    const leave = await LeaveRequest.create({ ...mine(req), type, startDate, endDate, days, reason });
+    const employee = await Employee.findById(req.user.employee).select('manager').lean();
+    const leave = await LeaveRequest.create({ ...mine(req), type, startDate, endDate, days, reason, ...(await startApproval('leave', req.companyOwnerId, { employee, requester: req.user })) });
     res.status(201).json({ success: true, data: leave });
   } catch (err) { next(err); }
 });
 
 router.patch('/leaves/:id/cancel', async (req, res, next) => {
   try {
-    const leave = await LeaveRequest.findOne({ _id: req.params.id, ...mine(req) });
-    if (!leave) return res.status(404).json({ success: false, message: 'Leave request not found.' });
-    if (leave.status !== 'pending') return res.status(409).json({ success: false, message: 'Only pending requests can be cancelled. Please contact HR.' });
-    leave.status = 'cancelled';
-    await leave.save();
+    if (!(await LeaveRequest.exists({ _id: req.params.id, ...mine(req) }))) return res.status(404).json({ success: false, message: 'Leave request not found.' });
+    const leave = await LeaveRequest.findOneAndUpdate({ _id: req.params.id, ...mine(req), status: 'pending' }, { $set: { status: 'cancelled', stage: null } }, { new: true });
+    if (!leave) return res.status(409).json({ success: false, message: 'Only pending requests can be cancelled. Please contact HR.' });
     res.json({ success: true, data: leave });
   } catch (err) { next(err); }
 });
@@ -121,6 +129,14 @@ router.get('/work', async (req, res, next) => {
       TimeLog.find(mine(req)).select('project date hours taskTitle taskDetails status').populate('project', 'name').sort('-date -createdAt').limit(50).lean(),
     ]);
     res.json({ success: true, data: { assignments: assignments.filter((a) => a.project), logs } });
+  } catch (err) { next(err); }
+});
+
+// Only the months the manager chose to share.
+router.get('/performance', async (req, res, next) => {
+  try {
+    const reviews = await PerformanceReview.find({ ...mine(req), shared: true }).select('month rating comment results').sort('-month').limit(12).lean();
+    res.json({ success: true, data: reviews.map(withScore) });
   } catch (err) { next(err); }
 });
 

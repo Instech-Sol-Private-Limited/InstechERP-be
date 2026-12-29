@@ -5,12 +5,13 @@ const PayrollRun = require('../models/PayrollRun');
 const Payroll = require('../models/Payroll');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
 const { SALARY_ROLES } = require('../utils/salaryAccess');
+const { hasFullAccess } = require('../utils/roles');
 const { getCurrencySetting, toPKR } = require('../utils/currency');
 
 router.use(protect, restrictTo(...SALARY_ROLES), requirePermission('payrolls'));
 
 function canReview(req) {
-  return req.user.role === 'superadmin';
+  return hasFullAccess(req.user);
 }
 
 async function calculateMonth(owner, month, payrollIds) {
