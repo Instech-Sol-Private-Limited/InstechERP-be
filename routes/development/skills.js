@@ -8,7 +8,7 @@ const { developersOf } = require('../../utils/development/team');
 const router = express.Router();
 router.use(protect, developmentOnly);
 
-const COMMON = ['HTML and CSS', 'JavaScript', 'TypeScript', 'React', 'Next.js', 'Node.js', 'PHP', 'WordPress', 'Shopify', 'Webflow', 'MongoDB', 'SQL', 'APIs', 'Git', 'Testing', 'Hosting and servers'];
+const COMMON = ['Figma', 'Photoshop', 'Illustrator', 'HTML and CSS', 'Tailwind CSS', 'JavaScript', 'TypeScript', 'React', 'Next.js', 'Node.js', 'PHP', 'Laravel', 'Python', 'React Native', 'Flutter', 'WordPress', 'Elementor', 'WooCommerce', 'Shopify', 'Shopify Liquid', 'Webflow', 'Wix', 'MongoDB', 'SQL', 'APIs', 'Git', 'Testing', 'Playwright', 'Postman', 'Hosting and servers', 'AWS', 'Docker', 'SEO', 'Copywriting'];
 
 router.get('/', route(async (req) => {
   const manages = runsProjects(req.user);

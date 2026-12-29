@@ -7,7 +7,9 @@ const employeeSchema = new mongoose.Schema(
     contactNumber: { type: String, trim: true, default: '' },
     email: { type: String, trim: true, lowercase: true, default: '' },
     cnic: { type: String, trim: true, default: '' },
-    designation: { type: String, trim: true, default: '' },
+    designation: { type: String, trim: true, default: '' }, // the name; kept the same as the record below
+    // Decides their role and access. Empty for people added before the list of designations.
+    designationRef: { type: mongoose.Schema.Types.ObjectId, ref: 'Designation', default: null },
     department: { type: String, trim: true, default: '' },
     // The login of the manager whose team this person is in.
     manager: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
@@ -39,5 +41,6 @@ const employeeSchema = new mongoose.Schema(
 employeeSchema.index({ owner: 1, employeeName: 1 });
 employeeSchema.index({ owner: 1, deviceUserId: 1 });
 employeeSchema.index({ manager: 1 });
+employeeSchema.index({ designationRef: 1 });
 
 module.exports = mongoose.model('Employee', employeeSchema);

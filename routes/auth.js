@@ -3,7 +3,7 @@ const router = express.Router();
 const jwt = require('jsonwebtoken');
 const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
-const { protect } = require('../middleware/auth');
+const { addDesignation, protect, sessionUser } = require('../middleware/auth');
 const { loginLimiter, recordFailure, clearFailures } = require('../middleware/loginLimiter');
 
 const generateToken = (id) =>
@@ -75,10 +75,14 @@ router.post(
         return res.status(403).json({ success: false, message: 'Your account is disabled.' });
       }
 
-      const token = generateToken(user._id);
-      const safeUser = user.toJSON();
+      if (user.mustChangePassword && user.passwordExpiresAt && user.passwordExpiresAt < new Date()) {
+        return res.status(403).json({ success: false, message: 'This one-time password has expired. Ask HR for a new one.' });
+      }
 
-      res.json({ success: true, token, user: safeUser });
+      const token = generateToken(user._id);
+      await addDesignation(user);
+
+      res.json({ success: true, token, user: sessionUser(user) });
     } catch (err) {
       next(err);
     }
@@ -87,7 +91,7 @@ router.post(
 
 // GET /api/auth/me  — protected
 router.get('/me', protect, async (req, res) => {
-  res.json({ success: true, user: req.user });
+  res.json({ success: true, user: sessionUser(req.user) });
 });
 
 // PATCH /api/auth/me  — update profile
@@ -103,7 +107,8 @@ router.patch(
       if (currency) updates.currency = currency;
 
       const user = await User.findByIdAndUpdate(req.user._id, updates, { new: true, runValidators: true });
-      res.json({ success: true, user });
+      await addDesignation(user);
+      res.json({ success: true, user: sessionUser(user) });
     } catch (err) {
       next(err);
     }
@@ -127,7 +132,11 @@ router.patch('/change-password', protect, async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'New password must be at least 6 characters.' });
     }
 
-    user.password = newPassword;
+    if (newPassword === currentPassword) {
+      return res.status(400).json({ success: false, message: 'Choose a password that is different from the current one.' });
+    }
+
+    user.set({ password: newPassword, mustChangePassword: false, passwordExpiresAt: null });
     await user.save();
 
     res.json({ success: true, message: 'Password updated successfully.' });

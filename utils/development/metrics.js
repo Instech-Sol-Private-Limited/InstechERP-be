@@ -5,6 +5,7 @@ const ProjectTask = require('../../models/ProjectTask');
 const Release = require('../../models/Release');
 const User = require('../../models/User');
 const { addDays, addMonths, todayKey } = require('../calendar');
+const { WITHOUT_CODE } = require('../projects/work');
 const { onTime } = require('./reviews');
 
 const FIGURES = [
@@ -14,7 +15,7 @@ const FIGURES = [
   { key: 'recovery', label: 'Time to solve a release problem', unit: 'hours', better: 'lower', about: 'From reporting it to a rollback or a fix, on average' },
   { key: 'hotfixes', label: 'Unplanned releases', unit: '%', better: 'lower', about: 'Hotfixes, of everything that was put live' },
   { key: 'reviewsOnTime', label: 'Code reviews answered on time', unit: '%', better: 'higher', about: 'By the end of the next working day' },
-  { key: 'reviewed', label: 'Finished work with a code review', unit: '%', better: 'higher', about: 'Finished tasks that have an approved code review' },
+  { key: 'reviewed', label: 'Finished work with a code review', unit: '%', better: 'higher', about: 'Finished tasks with code that have an approved code review' },
   { key: 'bugsBefore', label: 'Bugs found before the client saw them', unit: '%', better: 'higher', about: 'Found by testing or by the team' },
   { key: 'bugFix', label: 'Time to fix a serious bug', unit: 'days', better: 'lower', about: 'Critical and major bugs, from the report until the fix was handed in' },
   { key: 'bugsFirstTime', label: 'Bugs fixed the first time', unit: '%', better: 'higher', about: 'Closed bugs whose fix never came back' },
@@ -44,7 +45,7 @@ async function developmentFigures(projects) {
     Release.find({ ...filter, status: 'live', liveAt: { $gte: since } }).select('kind liveAt problem tasks').populate('tasks', 'startedAt').lean(),
     CodeReview.find({ ...filter, createdAt: { $gte: since } }).select('status reviewer rounds').lean(),
     BugReport.find({ ...filter, createdAt: { $gte: since } }).select('severity foundBy task createdAt').populate('task', 'status submittedAt doneAt returned').lean(),
-    ProjectTask.find({ ...filter, status: 'done', doneAt: { $gte: since } }).distinct('_id'),
+    ProjectTask.find({ ...filter, status: 'done', work: { $nin: WITHOUT_CODE }, doneAt: { $gte: since } }).distinct('_id'),
   ]);
   const approved = await CodeReview.distinct('task', { task: { $in: done }, status: 'approved' });
   const rounds = dueRounds(reviews, today);

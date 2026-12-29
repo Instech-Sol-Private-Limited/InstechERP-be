@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 
+const { WORK } = require('../utils/projects/work');
+
 const KINDS = ['task', 'bug', 'change'];
 const STATUSES = ['todo', 'in_progress', 'review', 'done'];
 const PRIORITIES = ['low', 'medium', 'high', 'urgent'];
@@ -15,6 +17,7 @@ const projectTaskSchema = new mongoose.Schema(
     title: { type: String, required: [true, 'Give the task a title'], trim: true, maxlength: 160 },
     details: { type: String, trim: true, maxlength: 6000, default: '' },
     kind: { type: String, enum: KINDS, default: 'task' },
+    work: { type: String, enum: [null, ...WORK], default: null }, // what kind of work it is, to find who can do it
     milestone: { type: mongoose.Schema.Types.ObjectId, default: null }, // in the ProjectPlan
     assignee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },
     priority: { type: String, enum: PRIORITIES, default: 'medium' },

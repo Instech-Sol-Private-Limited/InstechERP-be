@@ -8,6 +8,7 @@ const jobOpeningSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     title: { type: String, required: [true, 'Job title is required'], trim: true, maxlength: 90 },
+    designation: { type: mongoose.Schema.Types.ObjectId, ref: 'Designation', default: null }, // what the person becomes when hired
     department: { type: String, trim: true, maxlength: 80, default: '' },
     manager: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // the team it is for
     positions: { type: Number, min: 1, max: 100, default: 1 },

@@ -27,6 +27,19 @@ const userSchema = new mongoose.Schema(
     // The HR record this login belongs to. Always set for portal logins; for staff it opens
     // their own timesheet and leave.
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },
+    // Somebody else chose the password, so it has to be changed at the first sign-in.
+    mustChangePassword: { type: Boolean, default: false },
+    passwordExpiresAt: { type: Date, default: null },
+    // A role that waits for the Operations Manager or the Super Admin (utils/hr/logins.js).
+    accessRequest: {
+      type: new mongoose.Schema({
+        role: { type: String, enum: ROLES.filter((r) => r !== 'superadmin'), required: true },
+        fresh: { type: Boolean, default: false }, // the login is off until the answer
+        by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        at: { type: Date, default: null },
+      }, { _id: false }),
+      default: null,
+    },
     companyOwner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },

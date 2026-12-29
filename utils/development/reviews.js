@@ -1,6 +1,7 @@
 const CodeReview = require('../../models/CodeReview');
 const TechSheet = require('../../models/TechSheet');
 const { addDays, todayKey } = require('../calendar');
+const { WITHOUT_CODE } = require('../projects/work');
 const { fail } = require('../projects/access');
 const { shiftFor, workingDaysOf } = require('../shifts');
 
@@ -19,6 +20,7 @@ const onTime = (round) => todayKey(round.answeredAt) <= round.answerBy;
 const reviewed = (task) => CodeReview.exists({ task, status: 'approved' });
 // Some projects ask for a code review before any task is handed in.
 async function checkReviewed(task) {
+  if (WITHOUT_CODE.includes(task.work)) return;
   if (!(await TechSheet.exists({ project: task.project, reviewRequired: true }))) return;
   if (!(await reviewed(task._id))) throw fail(409, 'This project needs an approved code review first. Ask for one under Code reviews.');
 }

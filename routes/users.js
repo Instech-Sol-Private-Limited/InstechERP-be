@@ -7,6 +7,8 @@ const Kpi = require('../models/Kpi');
 const Project = require('../models/Project');
 const Payment = require('../models/Payment');
 const { protect, restrictTo } = require('../middleware/auth');
+const { fail, route } = require('../utils/hr/access');
+const { answerRequest } = require('../utils/hr/logins');
 const { STAFF_ROLES, MANAGER_ROLES, isPortalRole } = require('../utils/roles');
 
 router.use(protect, restrictTo('superadmin'));
@@ -32,7 +34,7 @@ const checkEmployee = async (req, res, next) => {
 
 router.get('/', async (req, res, next) => {
   try {
-    const users = await User.find({ $or: [{ _id: req.companyOwnerId }, ...ofCompany(req).$or] }).select('-password').sort('-createdAt');
+    const users = await User.find({ $or: [{ _id: req.companyOwnerId }, ...ofCompany(req).$or] }).select('-password').populate({ path: 'accessRequest.by', select: 'name' }).sort('-createdAt');
     res.json({ success: true, data: users });
   } catch (err) { next(err); }
 });
@@ -48,7 +50,7 @@ router.post('/', checkEmployee, [
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
     const existing = await User.findOne({ email: req.body.email });
     if (existing) return res.status(409).json({ success: false, message: 'Email already registered.' });
-    const user = await User.create({ ...req.body, companyOwner: req.companyOwnerId, createdBy: req.user._id, permissions: req.body.permissions || undefined });
+    const user = await User.create({ ...req.body, accessRequest: null, mustChangePassword: true, companyOwner: req.companyOwnerId, createdBy: req.user._id, permissions: req.body.permissions || undefined });
     res.status(201).json({ success: true, data: user });
   } catch (err) { next(err); }
 });
@@ -68,15 +70,24 @@ router.patch('/:id', checkEmployee, [
       const team = await Employee.countDocuments({ manager: target._id });
       if (team) return res.status(409).json({ success: false, message: teamMessage(team) });
     }
+    if (target.accessRequest?.role && (req.body.role || req.body.password || (target.accessRequest.fresh && req.body.status))) return res.status(409).json({ success: false, message: 'Answer the request for this account first.' });
     const allowed = ['name','currency','role','permissions','status'];
     if (!isPortalRole(target.role)) allowed.push('employee');
     allowed.forEach((k) => { if (req.body[k] !== undefined) target[k] = req.body[k]; });
     if (target.isModified('role') && req.body.permissions === undefined) target.permissions = {}; // fall back to the new role's defaults
-    if (req.body.password) target.password = req.body.password;
+    if (req.body.password) target.set({ password: req.body.password, mustChangePassword: !target._id.equals(req.user._id), passwordExpiresAt: null });
     await target.save();
     res.json({ success: true, data: target });
   } catch (err) { next(err); }
 });
+
+// Says yes or no to the role that came with a new designation. A new password comes back once, to hand over.
+router.post('/:id/access', route(async (req) => {
+  const target = await User.findOne({ _id: req.params.id, ...ofCompany(req) });
+  if (!target || target.role === 'superadmin') throw fail(404, 'User not found.');
+  if (target._id.equals(req.user._id)) throw fail(403, 'Somebody else has to answer this for you.');
+  return answerRequest(target, { approve: req.body.approve === true, role: req.body.role });
+}));
 
 router.delete('/:id', async (req, res, next) => {
   try {

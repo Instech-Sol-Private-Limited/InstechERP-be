@@ -10,7 +10,7 @@ const router = express.Router();
 router.use(protect, restrictTo('superadmin', 'admin', 'hr'), requirePermission('employees'));
 
 const newKey = () => crypto.randomBytes(24).toString('base64url');
-const visible = ({ _id, name, lastSeenAt, lastPunchAt, syncedUntil }) => ({ _id, name, lastSeenAt, lastPunchAt, syncedUntil });
+const visible = ({ _id, name, location = '', active = true, lastSeenAt, lastPunchAt, syncedUntil }) => ({ _id, name, location, active, lastSeenAt, lastPunchAt, syncedUntil });
 
 router.get('/', async (req, res, next) => {
   try {
@@ -30,12 +30,25 @@ router.get('/unmatched', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// HR sees the devices and matches people to them. Only the Super Admin and the Operations Manager change the devices.
+router.use(restrictTo('superadmin'));
+
 // The key is returned once, here and when it is replaced.
 router.post('/', async (req, res, next) => {
   try {
     const key = newKey();
-    const device = await AttendanceDevice.create({ owner: req.companyOwnerId, name: req.body.name, keyHash: hashKey(key) });
+    const device = await AttendanceDevice.create({ owner: req.companyOwnerId, name: req.body.name, location: req.body.location, keyHash: hashKey(key) });
     res.status(201).json({ success: true, data: { ...visible(device), key } });
+  } catch (err) { next(err); }
+});
+
+router.patch('/:id', async (req, res, next) => {
+  try {
+    const device = await AttendanceDevice.findOne({ _id: req.params.id, owner: req.companyOwnerId });
+    if (!device) return res.status(404).json({ success: false, message: 'Device not found.' });
+    for (const key of ['name', 'location', 'active']) if (req.body[key] !== undefined) device[key] = req.body[key];
+    await device.save();
+    res.json({ success: true, data: visible(device) });
   } catch (err) { next(err); }
 });
 

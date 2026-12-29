@@ -15,6 +15,7 @@ const findDevice = async (req, res, next) => {
   try {
     req.device = await AttendanceDevice.findOne({ keyHash: hashKey(req.params.key) }).lean();
     if (!req.device) return res.status(404).json({ success: false, message: 'Unknown device.' });
+    if (req.device.active === false) return res.status(403).json({ success: false, message: 'This device is turned off in the ERP.' });
     next();
   } catch (err) { next(err); }
 };

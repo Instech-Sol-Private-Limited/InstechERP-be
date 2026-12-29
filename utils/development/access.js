@@ -2,9 +2,19 @@
 const Project = require('../../models/Project');
 const ProjectAssignment = require('../../models/ProjectAssignment');
 const ProjectTask = require('../../models/ProjectTask');
+const { reaches } = require('./areas');
 const { fail, noPasswords, pick, projectFilter, route, runsProjects, same } = require('../projects/access');
 
 const developmentOnly = (req, res, next) => (runsProjects(req.user) || req.user.role === 'developer' ? next() : next(fail(403, 'Only developers and project managers can open this.')));
+
+const NAMES = { reviews: 'code reviews', bugs: 'bugs', testing: 'testing', releases: 'releases', notes: 'technical notes' };
+// What the designation allows. Reading needs `view`, and changing something needs `change`.
+const area = (name, change = 'full') => (req, res, next) => {
+  if (!reaches(req.user.access, name, 'view')) return next(fail(403, `Your designation does not include ${NAMES[name]}.`));
+  if (req.method !== 'GET' && !reaches(req.user.access, name, change)) return next(fail(403, `Your designation can look at ${NAMES[name]}, but not change them.`));
+  return next();
+};
+const can = (req, name, level = 'full') => reaches(req.user.access, name, level);
 
 // The projects someone was put on, or still has work on.
 async function projectsWorkedOn(owner, employee) {
@@ -37,4 +47,4 @@ const checkLink = (link) => {
 };
 const slim = (p) => ({ _id: p._id, name: p.name, status: p.status });
 
-module.exports = { checkLink, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, projectsWorkedOn, route, runsProjects, same, slim };
+module.exports = { area, can, checkLink, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, projectsWorkedOn, route, runsProjects, same, slim };

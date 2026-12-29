@@ -10,6 +10,7 @@ const { taskEvent } = require('../utils/projects/events');
 const { COUNTED } = require('../utils/projects/metrics');
 const { updateProgress } = require('../utils/projects/progress');
 const { projectsWorkedOn } = require('../utils/development/access');
+const { reaches } = require('../utils/development/areas');
 const { checkReviewed } = require('../utils/development/reviews');
 const { addDays, isDateKey, todayKey } = require('../utils/calendar');
 
@@ -71,7 +72,7 @@ router.patch('/tasks/:id', route(async (req) => {
     if (!['todo', 'in_progress', 'review'].includes(status)) throw fail(403, 'Your project manager checks the task and finishes it.');
     task.status = status;
     if (status === 'review') {
-      if (before.status !== 'review' && req.user.role === 'developer') await checkReviewed(task); // only developers can ask for one
+      if (before.status !== 'review' && reaches(req.user.access, 'reviews', 'full')) await checkReviewed(task); // only for people who can ask for one
       task.blocked = '';
     }
   }

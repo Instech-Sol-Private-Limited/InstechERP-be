@@ -128,7 +128,7 @@ router.post('/assignments', [
     if (!ids.includes(String(req.body.project))) return res.status(404).json({ success: false, message: 'Project not found or not assigned to you.' });
     const employee = await Employee.findOne({ _id: req.body.employee, owner: req.companyOwnerId });
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
-    const assignment = await ProjectAssignment.create({ ...req.body, owner: req.companyOwnerId, createdBy: req.user._id });
+    const assignment = await ProjectAssignment.create({ ...req.body, roleTitle: String(req.body.roleTitle || '').trim() || employee.designation || 'Team member', owner: req.companyOwnerId, createdBy: req.user._id });
     await assignment.populate('project', 'name platform status priority deadline clientName deliveryStage healthStatus completionPercent');
     await assignment.populate('employee', 'employeeName designation department status');
     res.status(201).json({ success: true, data: assignment });

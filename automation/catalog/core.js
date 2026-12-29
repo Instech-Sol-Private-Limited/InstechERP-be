@@ -190,7 +190,7 @@ const templates = [
     key: 'welcome', group: 'Employees', name: 'Welcome a new employee', description: 'Asks HR to prepare for them and tells their manager.',
     trigger: { key: 'people.employee_added' },
     steps: [
-      { action: 'task', config: { to: ['role:hr'], title: 'Set up {{employee.name}}', details: 'Create their portal login, choose a shift and add them to the attendance device.', dueInDays: 2 } },
+      { action: 'task', config: { to: ['role:hr'], title: 'Set up {{employee.name}}', details: 'Hand over their sign-in details, choose a shift and add them to the attendance device.', dueInDays: 2 } },
       { action: 'notify', config: { to: ['manager'], title: '{{employee.name}} is joining your team', message: 'Designation: {{employee.designation}}. Joining date: {{employee.joined}}.' } },
     ],
   },

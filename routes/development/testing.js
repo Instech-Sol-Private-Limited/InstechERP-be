@@ -4,11 +4,11 @@ const Release = require('../../models/Release');
 const TestCase = require('../../models/TestCase');
 const TestRun = require('../../models/TestRun');
 const { protect } = require('../../middleware/auth');
-const { developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
+const { area, can, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
 const { PLANS, choices, testsFor } = require('../../utils/development/testPlans');
 
 const router = express.Router();
-router.use(protect, developmentOnly);
+router.use(protect, developmentOnly, area('testing'));
 
 const CASE = ['title', 'area', 'steps', 'expected'];
 const count = (results, what) => results.filter((r) => r.result === what).length;
@@ -23,7 +23,7 @@ router.get('/', route(async (req) => {
     TestRun.find({ project: chosen ? chosen._id : { $in: projects.map((p) => p._id) } }).populate('project', 'name').populate('release', 'version').populate('createdBy', 'name').sort('-createdAt').limit(50).lean(),
     chosen ? Release.find({ project: chosen._id, status: { $ne: 'live' } }).select('version').lean() : [],
   ]);
-  return { projects: projects.filter((p) => p.status !== 'cancelled').map(slim), kinds: choices, cases, runs: runs.filter((r) => r.project).map(summary), releases };
+  return { canTest: can(req, 'testing'), projects: projects.filter((p) => p.status !== 'cancelled').map(slim), kinds: choices, cases, runs: runs.filter((r) => r.project).map(summary), releases };
 }));
 
 router.post('/cases', route(async (req) => {
@@ -72,7 +72,7 @@ router.post('/runs', route(async (req) => {
 router.get('/runs/:id', route(async (req) => {
   const [run] = await findOnProject(req, TestRun, 'Test run');
   await run.populate([{ path: 'project', select: 'name' }, { path: 'release', select: 'version' }, { path: 'createdBy results.by', select: 'name' }, { path: 'results.bug', select: 'title status' }]);
-  return { ...run.toObject(), canDelete: runsProjects(req.user) || same(run.createdBy, req.user._id) };
+  return { ...run.toObject(), canTest: can(req, 'testing'), canReport: can(req, 'bugs', 'view'), canDelete: runsProjects(req.user) || (can(req, 'testing') && same(run.createdBy, req.user._id)) };
 }));
 
 const openRun = async (req) => {

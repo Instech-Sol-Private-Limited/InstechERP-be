@@ -112,18 +112,18 @@ router.post('/:id/plan/start', route(async (req) => {
   let milestones;
   let checklist;
   if (Object.hasOwn(PLANS, String(from))) {
-    milestones = datedPlan(from, start, end).map((m) => ({ ...m, tasks: m.tasks.map((title) => ({ title })) }));
+    milestones = datedPlan(from, start, end).map((m) => ({ ...m, tasks: m.tasks.map(([title, work = null]) => ({ title, work })) }));
     checklist = checklistFor(from);
   } else {
     const source = await findProject(req, from);
-    const [old, tasks] = await Promise.all([planFor(req.companyOwnerId, source._id), ProjectTask.find({ project: source._id, kind: 'task', milestone: { $ne: null } }).select('title details milestone estimateHours priority').sort('createdAt').lean()]);
+    const [old, tasks] = await Promise.all([planFor(req.companyOwnerId, source._id), ProjectTask.find({ project: source._id, kind: 'task', milestone: { $ne: null } }).select('title details work milestone estimateHours priority').sort('createdAt').lean()]);
     if (!old.milestones.length) throw fail(409, 'That project has no plan to copy.');
     const sorted = [...old.milestones].sort((a, b) => a.planned.localeCompare(b.planned));
     const [first, last] = [sorted[0].planned, sorted[sorted.length - 1].planned];
     const span = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
     // The same rhythm, stretched or squeezed to the new dates.
     const scale = sorted.length > 1 && span(first, last) ? span(start, end) / span(first, last) : 0;
-    milestones = sorted.map((m) => ({ title: m.title, due: scale ? addDays(start, Math.round(span(first, m.planned) * scale)) : end, tasks: tasks.filter((t) => String(t.milestone) === String(m._id)).map(({ title, details, estimateHours, priority }) => ({ title, details, estimateHours, priority })) }));
+    milestones = sorted.map((m) => ({ title: m.title, due: scale ? addDays(start, Math.round(span(first, m.planned) * scale)) : end, tasks: tasks.filter((t) => String(t.milestone) === String(m._id)).map(({ title, details, work, estimateHours, priority }) => ({ title, details, work, estimateHours, priority })) }));
     checklist = old.checklist.map((c) => ({ title: c.title, group: c.group }));
   }
   plan.milestones = milestones.map((m) => ({ title: m.title, due: m.due, planned: m.due }));
