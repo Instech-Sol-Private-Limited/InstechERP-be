@@ -12,6 +12,8 @@ const { protect, restrictTo, requirePermission } = require('../middleware/auth')
 const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require('../utils/currency');
 const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { recalcProjectFinancials } = require('../utils/projectOps');
+const Invoice = require('../models/Invoice');
+const { assertOpen } = require('../utils/accounts/periods');
 const { projectCreated, projectChanged } = require('../utils/recordEvents');
 
 router.use(protect);
@@ -294,10 +296,16 @@ router.patch('/:id', canManage, async (req, res, next) => {
 
 router.delete('/:id', canManage, async (req, res, next) => {
   try {
-    const project = await Project.findOneAndDelete({ _id: req.params.id, ...(await projectFilter(req)) });
+    const mine = { _id: req.params.id, ...(await projectFilter(req)) };
+    if (!(await Project.exists(mine))) return res.status(404).json({ success: false, message: 'Project not found.' });
+    if (await Invoice.exists({ project: req.params.id, status: { $ne: 'draft' } })) return res.status(409).json({ success: false, message: 'There are invoices for this project, so it cannot be deleted. Set it to completed or cancelled instead.' });
+    // Its payments go too, so none of them may be in a closed month.
+    await assertOpen(req.companyOwnerId, ...(await Payment.find({ project: req.params.id }).distinct('date')));
+    const project = await Project.findOneAndDelete(mine);
     if (!project) return res.status(404).json({ success: false, message: 'Project not found.' });
     await Promise.all([
       Payment.deleteMany({ project: req.params.id }),
+      Invoice.deleteMany({ project: req.params.id }),
       ProjectAssignment.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
       TimeLog.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
     ]);

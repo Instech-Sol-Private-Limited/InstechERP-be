@@ -9,6 +9,8 @@ const PerformanceReview = require('../models/PerformanceReview');
 const Shift = require('../models/Shift');
 const EmployeeAsset = require('../models/EmployeeAsset');
 const Journey = require('../models/Journey');
+const Settlement = require('../models/Settlement');
+const StaffLoan = require('../models/StaffLoan');
 const PolicyAcknowledgement = require('../models/PolicyAcknowledgement');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
 const { recordPunches, forgetDevicePunches } = require('../utils/punches');
@@ -158,6 +160,8 @@ router.put('/:id/portal-account', canManage, [
 
 router.delete('/:id', canManage, async (req, res, next) => {
   try {
+    const money = { employee: req.params.id, owner: req.companyOwnerId };
+    if ((await StaffLoan.exists(money)) || (await Settlement.exists(money))) return res.status(409).json({ success: false, message: 'Accounts has a loan or final settlement for this person, so the record has to stay. Set them to inactive instead.' });
     const employee = await Employee.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId });
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
     await Promise.all([

@@ -4,6 +4,7 @@ const Employee = require('../models/Employee');
 const EmployeeAsset = require('../models/EmployeeAsset');
 const Journey = require('../models/Journey');
 const JourneyTemplate = require('../models/JourneyTemplate');
+const Settlement = require('../models/Settlement');
 const User = require('../models/User');
 const { protect } = require('../middleware/auth');
 const { fail, hrOnly, pick, route, runsHr } = require('../utils/hr/access');
@@ -69,8 +70,10 @@ router.get('/', route(async (req) => {
   const kind = KINDS.includes(req.query.kind) ? req.query.kind : 'onboarding';
   const journeys = await withPerson(Journey.find({ owner: req.companyOwnerId, kind })).sort('-date').limit(300).lean();
   const assets = await EmployeeAsset.find({ owner: req.companyOwnerId, employee: { $in: journeys.map((j) => j.employee?._id).filter(Boolean) } }).sort('givenOn').lean();
+  const settlements = kind === 'offboarding' ? await Settlement.find({ owner: req.companyOwnerId, journey: { $in: journeys.map((j) => j._id) } }).select('journey status net paidOn').lean() : [];
   return journeys.filter((j) => j.employee).map((j) => ({
     ...j,
+    settlement: settlements.find((s) => String(s.journey) === String(j._id)) || null,
     assets: assets.filter((a) => String(a.employee) === String(j.employee._id)),
     steps: j.steps.map((s) => ({ ...s, canTick: canTick(req.user, s, j.employee) })),
   }));

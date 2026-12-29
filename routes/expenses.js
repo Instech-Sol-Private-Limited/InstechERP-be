@@ -7,6 +7,7 @@ const { protect, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, toPKR, toUSD, normalizeCurrency } = require('../utils/currency');
 const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { containsText } = require('../utils/query');
+const { assertOpen } = require('../utils/accounts/periods');
 
 router.use(protect, requirePermission('expenses'));
 
@@ -14,6 +15,18 @@ const checkCategory = (req, res, next) => {
   if (req.body.category === 'salary' && !canSeeSalaries(req.user)) return res.status(403).json({ success: false, message: 'Only HR, the accountant and the Super Admin can record salary expenses.' });
   next();
 };
+
+const FIELDS = ['title','category','amount','currency','date','paidBy','paymentMethod','vendor','status','note'];
+const ORIGINS = { staff_loan: 'an advance or loan', settlement: 'a final settlement', tax_deposit: 'a tax deposit' };
+// Why this expense cannot be changed here, if it cannot.
+function locked(expense, body) {
+  if (expense.origin) return `This expense comes from ${ORIGINS[expense.origin]}. Change it there, under Accounts.`;
+  const approval = expense.approval?.status || 'none';
+  const changes = (keys) => keys.some((k) => body[k] !== undefined && String(body[k] ?? '') !== String(expense[k] ?? ''));
+  if (['waiting', 'rejected'].includes(approval) && body.status === 'paid') return 'This bill has not been approved yet.';
+  if (approval !== 'none' && changes(['amount', 'currency', 'vendor'])) return 'This bill went through approval. Change it under Accounts, Bills.';
+  return null;
+}
 
 router.get('/', async (req, res, next) => {
   try {
@@ -78,19 +91,29 @@ router.post('/', checkCategory, [
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
-    const expense = await Expense.create({ ...req.body, currency: normalizeCurrency(req.body.currency, 'PKR'), owner: req.companyOwnerId, createdBy: req.user._id, amount: Number(req.body.amount) });
+    const data = Object.fromEntries(FIELDS.filter((k) => req.body[k] !== undefined).map((k) => [k, req.body[k]]));
+    await assertOpen(req.companyOwnerId, data.date ? new Date(data.date) : new Date());
+    const expense = await Expense.create({ ...data, currency: normalizeCurrency(req.body.currency, 'PKR'), owner: req.companyOwnerId, createdBy: req.user._id, amount: Number(req.body.amount) });
     res.status(201).json({ success: true, data: expense });
   } catch (err) { next(err); }
 });
 
 router.patch('/:id', checkCategory, async (req, res, next) => {
   try {
-    const allowed = ['title','category','amount','currency','date','paidBy','paymentMethod','vendor','status','note'];
     const updates = {};
-    allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
+    FIELDS.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
     if (updates.currency !== undefined) updates.currency = normalizeCurrency(updates.currency, 'PKR');
     if (updates.amount !== undefined) updates.amount = Number(updates.amount);
-    const expense = await Expense.findOneAndUpdate({ _id: req.params.id, owner: req.companyOwnerId, ...visibleExpenses(req.user) }, updates, { new: true, runValidators: true });
+    const mine = { _id: req.params.id, owner: req.companyOwnerId, ...visibleExpenses(req.user) };
+    const before = await Expense.findOne(mine).lean();
+    if (!before) return res.status(404).json({ success: false, message: 'Expense not found.' });
+    const why = locked(before, updates);
+    if (why) return res.status(409).json({ success: false, message: why });
+    await assertOpen(req.companyOwnerId, before.date, before.paidOn, updates.date && new Date(updates.date));
+    // The amount on the account was typed for the old amount.
+    if (before.accountAmount !== null && before.accountAmount !== undefined && (updates.amount !== undefined || updates.currency !== undefined)) Object.assign(updates, { account: null, accountAmount: null });
+    if (updates.status === 'pending' && before.status === 'paid') Object.assign(updates, { paidOn: null, taxWithheld: 0, account: null, accountAmount: null });
+    const expense = await Expense.findOneAndUpdate(mine, updates, { new: true, runValidators: true });
     if (!expense) return res.status(404).json({ success: false, message: 'Expense not found.' });
     res.json({ success: true, data: expense });
   } catch (err) { next(err); }
@@ -98,7 +121,11 @@ router.patch('/:id', checkCategory, async (req, res, next) => {
 
 router.delete('/:id', async (req, res, next) => {
   try {
-    const expense = await Expense.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId, ...visibleExpenses(req.user) });
+    const mine = { _id: req.params.id, owner: req.companyOwnerId, ...visibleExpenses(req.user) };
+    const before = await Expense.findOne(mine).lean();
+    if (before?.origin) return res.status(409).json({ success: false, message: locked(before, {}) });
+    if (before) await assertOpen(req.companyOwnerId, before.date, before.paidOn);
+    const expense = await Expense.findOneAndDelete(mine);
     if (!expense) return res.status(404).json({ success: false, message: 'Expense not found.' });
     res.json({ success: true, message: 'Expense deleted.' });
   } catch (err) { next(err); }
