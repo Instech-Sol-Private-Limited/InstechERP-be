@@ -6,9 +6,11 @@ const PerformanceReview = require('../models/PerformanceReview');
 const TimeLog = require('../models/TimeLog');
 const User = require('../models/User');
 const { protect, restrictTo } = require('../middleware/auth');
-const { isMonthKey, todayKey } = require('../utils/calendar');
+const { addDays, addMonths, isMonthKey, todayKey } = require('../utils/calendar');
 const { withScore } = require('../utils/performance');
 const { MANAGER_ROLES, hasFullAccess } = require('../utils/roles');
+const { measurePeople } = require('../utils/projects/metrics');
+const { SOURCES } = require('../utils/projects/kpiSources');
 const { monthlyTimesheet } = require('../utils/timesheet');
 
 const router = express.Router();
@@ -64,10 +66,12 @@ router.get('/', async (req, res, next) => {
     const start = new Date(`${month}-01T00:00:00.000Z`);
     const end = new Date(start);
     end.setUTCMonth(end.getUTCMonth() + 1);
-    const [reviews, hours, sheets] = await Promise.all([
+    const sources = kpis.filter((k) => k.source);
+    const [reviews, hours, sheets, measured] = await Promise.all([
       PerformanceReview.find({ employee: { $in: ids }, month }).populate('reviewedBy', 'name').lean(),
       TimeLog.aggregate([{ $match: { owner, employee: { $in: ids }, date: { $gte: start, $lt: end }, status: { $nin: ['draft', 'rejected'] } } }, { $group: { _id: '$employee', hours: { $sum: '$hours' } } }]),
       Promise.all(members.map((m) => monthlyTimesheet(m, month))),
+      sources.length ? measurePeople(owner, ids, `${month}-01`, addDays(addMonths(`${month}-01`, 1), -1)) : {},
     ]);
     res.json({
       success: true,
@@ -78,6 +82,7 @@ router.get('/', async (req, res, next) => {
         teams: teams.filter((t) => t.status === 'active' || countOf(t._id)).map((t) => ({ _id: t._id, name: t.name, role: t.role, members: countOf(t._id) })),
         withoutTeam: countOf(null),
         kpis,
+        sources: SOURCES,
         members: members.map((m, i) => {
           const review = reviews.find((r) => String(r.employee) === String(m._id));
           return {
@@ -87,6 +92,8 @@ router.get('/', async (req, res, next) => {
             department: m.department,
             attendance: sheets[i].summary,
             loggedHours: hours.find((h) => String(h._id) === String(m._id))?.hours || 0,
+            // What the ERP already knows, by KPI.
+            measured: Object.fromEntries(sources.map((k) => [k._id, measured[m._id]?.[k.source] ?? null])),
             review: review ? withScore(review) : null,
           };
         }),
@@ -133,7 +140,7 @@ router.put('/members/:employee/review', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-const KPI_FIELDS = ['name', 'unit', 'target', 'better'];
+const KPI_FIELDS = ['name', 'unit', 'target', 'better', 'source'];
 const pickKpi = (body) => Object.fromEntries(KPI_FIELDS.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
 
 router.post('/kpis', async (req, res, next) => {

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { SOURCE_KEYS } = require('../utils/projects/kpiSources');
 
 // Something a manager measures every month for each person on the team.
 const kpiSchema = new mongoose.Schema(
@@ -9,6 +10,8 @@ const kpiSchema = new mongoose.Schema(
     unit: { type: String, trim: true, maxlength: 20, default: '' },
     target: { type: Number, required: [true, 'Target is required'], min: [0, 'Target cannot be negative'] },
     better: { type: String, enum: ['higher', 'lower'], default: 'higher' },
+    // Set when the ERP can fill in the result from tasks and time logs.
+    source: { type: String, enum: ['', ...SOURCE_KEYS], default: '' },
   },
   { timestamps: true }
 );

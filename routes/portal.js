@@ -6,7 +6,6 @@ const Employee = require('../models/Employee');
 const Attendance = require('../models/Attendance');
 const LeaveRequest = require('../models/LeaveRequest');
 const ProjectAssignment = require('../models/ProjectAssignment');
-const TimeLog = require('../models/TimeLog');
 const PerformanceReview = require('../models/PerformanceReview');
 const { protect } = require('../middleware/auth');
 const { startApproval } = require('../utils/approvals');
@@ -26,7 +25,6 @@ router.use(protect, async (req, res, next) => {
 
 const mine = (req) => ({ owner: req.companyOwnerId, employee: req.user.employee });
 const myShift = async (req) => shiftFor(await Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('owner shift').lean());
-const PROJECT_FIELDS = 'name status priority deadline deliveryStage completionPercent';
 
 router.get('/', async (req, res, next) => {
   try {
@@ -126,15 +124,7 @@ router.patch('/leaves/:id/cancel', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.get('/work', async (req, res, next) => {
-  try {
-    const [assignments, logs] = await Promise.all([
-      ProjectAssignment.find(mine(req)).select('project roleTitle allocationPercent status startDate endDate').populate('project', PROJECT_FIELDS).sort('-createdAt').lean(),
-      TimeLog.find(mine(req)).select('project date hours taskTitle taskDetails status').populate('project', 'name').sort('-date -createdAt').limit(50).lean(),
-    ]);
-    res.json({ success: true, data: { assignments: assignments.filter((a) => a.project), logs } });
-  } catch (err) { next(err); }
-});
+router.use('/work', require('./portalWork'));
 
 // Only the months the manager chose to share.
 router.get('/performance', async (req, res, next) => {

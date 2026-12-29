@@ -2,16 +2,20 @@ const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const { protect, restrictTo } = require('../middleware/auth');
-const { hasFullAccess } = require('../utils/roles');
+const { approvesAll, mayApprove } = require('../utils/projects/timeLogs');
 const Project = require('../models/Project');
 const Employee = require('../models/Employee');
 const ProjectAssignment = require('../models/ProjectAssignment');
 const TimeLog = require('../models/TimeLog');
+const ProjectTask = require('../models/ProjectTask');
 const User = require('../models/User');
 
 router.use(protect, restrictTo('superadmin', 'admin', 'project_manager'));
 
-const canApproveLogs = (req) => req.user.role === 'admin' || hasFullAccess(req.user);
+const checkTask = async (task, project) => {
+  if (task && !(await ProjectTask.exists({ _id: task, project }))) throw Object.assign(new Error('That task is not part of this project.'), { status: 400 });
+};
+const withApproval = (req, logs) => logs.map((l) => ({ ...l, canApprove: l.status !== 'approved' && mayApprove(req.user, { employee: l.employee?._id, loggedBy: l.loggedBy?._id }) }));
 
 const companyMembers = async (req) => {
   const members = await User.find({ $or: [{ _id: req.companyOwnerId }, { companyOwner: req.companyOwnerId }, { createdBy: req.companyOwnerId }] }).select('_id').lean();
@@ -77,7 +81,7 @@ router.get('/dashboard', async (req, res, next) => {
         projects: projects.map(stripFinance),
         employees,
         assignments,
-        logs,
+        logs: withApproval(req, logs),
       },
     });
   } catch (err) { next(err); }
@@ -167,7 +171,7 @@ router.get('/time-logs', async (req, res, next) => {
     else if (weekStart) { const start = new Date(`${weekStart}T00:00:00.000Z`); const end = new Date(start); end.setDate(end.getDate() + 7); filter.date = { $gte: start, $lt: end }; }
     else if (year) { filter.date = { $gte: new Date(`${year}-01-01T00:00:00.000Z`), $lt: new Date(`${Number(year)+1}-01-01T00:00:00.000Z`) }; }
     const logs = await TimeLog.find(filter).populate('project', 'name platform status deliveryStage healthStatus completionPercent').populate('employee', 'employeeName designation department').populate('loggedBy', 'name role').sort('-date -createdAt').lean();
-    res.json({ success: true, data: logs });
+    res.json({ success: true, data: withApproval(req, logs) });
   } catch (err) { next(err); }
 });
 
@@ -185,9 +189,10 @@ router.post('/time-logs', [
       const employee = await Employee.findOne({ _id: req.body.employee, owner: req.companyOwnerId });
       if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
     }
-    if (['approved', 'rejected'].includes(req.body.status) && !canApproveLogs(req)) {
-      return res.status(403).json({ success: false, message: 'Only the Super Admin, an admin or the Operations Manager can approve or reject time logs.' });
+    if (['approved', 'rejected'].includes(req.body.status) && !approvesAll(req.user)) {
+      return res.status(403).json({ success: false, message: 'Someone else has to approve hours that you write down.' });
     }
+    await checkTask(req.body.task, req.body.project);
     const log = await TimeLog.create({ ...req.body, owner: req.companyOwnerId, loggedBy: req.user._id });
     await log.populate('project', 'name platform status deliveryStage healthStatus completionPercent');
     await log.populate('employee', 'employeeName designation department');
@@ -205,14 +210,30 @@ router.patch('/time-logs/:id', async (req, res, next) => {
     const existing = await TimeLog.findOne({ _id: req.params.id, owner: req.companyOwnerId });
     if (!existing || !ids.includes(String(existing.project))) return res.status(404).json({ success: false, message: 'Time log not found.' });
     if (updates.project && !ids.includes(String(updates.project))) return res.status(404).json({ success: false, message: 'Project not found or not assigned to you.' });
-    if (!canApproveLogs(req)) {
+    if (!approvesAll(req.user)) {
       if (existing.status === 'approved') return res.status(409).json({ success: false, message: 'This time log is approved. Ask an admin to reopen it before changing it.' });
       if (['approved', 'rejected'].includes(updates.status) && updates.status !== existing.status) {
-        return res.status(403).json({ success: false, message: 'Only the Super Admin, an admin or the Operations Manager can approve or reject time logs.' });
+        if (!mayApprove(req.user, existing)) return res.status(403).json({ success: false, message: 'Someone else has to approve your own hours, and hours that you wrote down.' });
+        // An answer does not change what was logged.
+        Object.keys(updates).forEach((k) => { if (k !== 'status') delete updates[k]; });
       }
     }
+    if (updates.project && String(updates.project) !== String(existing.project)) updates.task = null;
+    if (updates.status === 'rejected') updates.reviewNote = String(req.body.reviewNote || '').trim().slice(0, 500);
+    else if (updates.status) updates.reviewNote = '';
     const log = await TimeLog.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true }).populate('project', 'name platform status deliveryStage healthStatus completionPercent').populate('employee', 'employeeName designation department').populate('loggedBy', 'name role');
     res.json({ success: true, data: log });
+  } catch (err) { next(err); }
+});
+
+// Approves several at once. Those that somebody else has to approve are left alone.
+router.post('/time-logs/approve', async (req, res, next) => {
+  try {
+    const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).slice(0, 500);
+    const logs = await TimeLog.find({ _id: { $in: ids }, owner: req.companyOwnerId, project: { $in: await accessibleProjectIds(req) }, status: { $in: ['submitted', 'pending'] } }).select('employee loggedBy').lean();
+    const mine = logs.filter((l) => mayApprove(req.user, l)).map((l) => l._id);
+    await TimeLog.updateMany({ _id: { $in: mine }, status: { $in: ['submitted', 'pending'] } }, { status: 'approved', reviewNote: '' });
+    res.json({ success: true, data: { approved: mine.length } });
   } catch (err) { next(err); }
 });
 
@@ -221,7 +242,7 @@ router.delete('/time-logs/:id', async (req, res, next) => {
     const ids = (await accessibleProjectIds(req)).map(String);
     const existing = await TimeLog.findOne({ _id: req.params.id, owner: req.companyOwnerId });
     if (!existing || !ids.includes(String(existing.project))) return res.status(404).json({ success: false, message: 'Time log not found.' });
-    if (existing.status === 'approved' && !canApproveLogs(req)) return res.status(409).json({ success: false, message: 'This time log is approved. Ask an admin to reopen it before deleting it.' });
+    if (existing.status === 'approved' && !approvesAll(req.user)) return res.status(409).json({ success: false, message: 'This time log is approved. Ask an admin to reopen it before deleting it.' });
     await TimeLog.findByIdAndDelete(req.params.id);
     res.json({ success: true, message: 'Time log deleted.' });
   } catch (err) { next(err); }
