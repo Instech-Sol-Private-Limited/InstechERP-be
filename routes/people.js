@@ -5,6 +5,8 @@ const Employee = require('../models/Employee');
 const LeaveRequest = require('../models/LeaveRequest');
 const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const { shiftFor, workingDaysOf } = require('../utils/shifts');
+const { recordPunches } = require('../utils/punches');
+const { monthlyTimesheet } = require('../utils/timesheet');
 const { todayKey, isDateKey, isMonthKey, workingDays } = require('../utils/calendar');
 
 const attendance = express.Router();
@@ -31,6 +33,34 @@ attendance.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+const readMonth = (req) => {
+  const month = req.query.month || todayKey().slice(0, 7);
+  if (isMonthKey(month)) return month;
+  throw Object.assign(new Error('Month must be YYYY-MM.'), { status: 400 });
+};
+
+// One line per active employee for the month.
+attendance.get('/summary', async (req, res, next) => {
+  try {
+    const month = readMonth(req);
+    const employees = await Employee.find({ owner: req.companyOwnerId, status: 'active' }).select(`${EMPLOYEE_FIELDS} owner shift dateOfJoining`).sort('employeeName').lean();
+    const data = await Promise.all(employees.map(async (e) => ({
+      employee: { _id: e._id, employeeName: e.employeeName, designation: e.designation, department: e.department },
+      ...(await monthlyTimesheet(e, month)).summary,
+    })));
+    res.json({ success: true, data });
+  } catch (err) { next(err); }
+});
+
+attendance.get('/timesheet/:employee', async (req, res, next) => {
+  try {
+    const month = readMonth(req);
+    const employee = await Employee.findOne({ _id: req.params.employee, owner: req.companyOwnerId }).select('employeeName owner shift dateOfJoining').lean();
+    if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
+    res.json({ success: true, data: { employeeName: employee.employeeName, ...(await monthlyTimesheet(employee, month)) } });
+  } catch (err) { next(err); }
+});
+
 // Mark or correct one employee's day.
 attendance.put('/', async (req, res, next) => {
   try {
@@ -43,6 +73,7 @@ attendance.put('/', async (req, res, next) => {
     if (note !== undefined) row.note = note;
     if (row.status !== 'leave') row.leaveRequest = null;
     if (row.status !== 'late') row.lateMinutes = 0;
+    row.source = 'hr';
     row.markedBy = req.user._id;
     await row.save();
     res.json({ success: true, data: row });
@@ -88,6 +119,8 @@ leaves.patch('/:id/review', async (req, res, next) => {
       if (rows.length) await Attendance.insertMany(rows);
     } else {
       await Attendance.deleteMany({ leaveRequest: leave._id, status: 'leave' });
+      const employee = await Employee.findOne({ _id: leave.employee, owner: req.companyOwnerId }).lean();
+      if (employee) await recordPunches(employee); // they may have come in on those days
     }
     res.json({ success: true, data: leave });
   } catch (err) { next(err); }

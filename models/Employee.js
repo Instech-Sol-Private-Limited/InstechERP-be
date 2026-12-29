@@ -15,6 +15,8 @@ const employeeSchema = new mongoose.Schema(
     bankName: { type: String, trim: true, default: '' },
     bankAccountNumber: { type: String, trim: true, default: '' },
     bankAccountTitle: { type: String, trim: true, default: '' },
+    // The person's ID on the attendance device and in Hik-Connect. Empty = not on the device.
+    deviceUserId: { type: String, trim: true, maxlength: 64, default: '' },
     shift: { type: mongoose.Schema.Types.ObjectId, ref: 'Shift', default: null }, // null = company default
     basicSalary: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ['active', 'inactive', 'terminated'], default: 'active' },
@@ -24,5 +26,6 @@ const employeeSchema = new mongoose.Schema(
 );
 
 employeeSchema.index({ owner: 1, employeeName: 1 });
+employeeSchema.index({ owner: 1, deviceUserId: 1 });
 
 module.exports = mongoose.model('Employee', employeeSchema);

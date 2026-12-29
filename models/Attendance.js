@@ -11,6 +11,8 @@ const attendanceSchema = new mongoose.Schema(
     checkIn: { type: Date, default: null },
     checkOut: { type: Date, default: null },
     lateMinutes: { type: Number, default: 0, min: 0 },
+    // Who decided the status. A day set by HR is never changed by the attendance device.
+    source: { type: String, enum: ['portal', 'device', 'hr'], default: 'portal' },
     note: { type: String, trim: true, maxlength: 300, default: '' },
     leaveRequest: { type: mongoose.Schema.Types.ObjectId, ref: 'LeaveRequest', default: null },
     markedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
