@@ -35,14 +35,19 @@ function parseMessage(contentType = '', body) {
 }
 
 // Returns { personId, personName, time } for a successful scan, otherwise null.
-function punchFrom(message) {
-  const event = message.AccessControllerEvent;
-  if (!event || Number(event.majorEventType) !== ACCESS_EVENT || !PASSED.has(Number(event.subEventType))) return null;
+function readScan(event, major, minor, when) {
+  if (Number(major) !== ACCESS_EVENT || !PASSED.has(Number(minor))) return null;
   const personId = String(event.employeeNoString || event.employeeNo || '').trim();
-  const sent = String(message.dateTime || '');
+  const sent = String(when || '');
   const time = /(Z|[+-]\d{2}:?\d{2})$/.test(sent) ? new Date(sent) : companyTimeToDate(sent);
   if (!personId || Number.isNaN(time.getTime())) return null;
   return { personId, personName: String(event.name || '').trim().slice(0, 90), time };
 }
 
-module.exports = { parseMessage, punchFrom };
+// A scan as the device reports it when it happens.
+const punchFrom = ({ AccessControllerEvent: event, dateTime }) => (event ? readScan(event, event.majorEventType, event.subEventType, dateTime) : null);
+
+// A scan from the records stored on the device.
+const punchFromRecord = (record) => (record && typeof record === 'object' ? readScan(record, record.major, record.minor, record.time) : null);
+
+module.exports = { parseMessage, punchFrom, punchFromRecord };

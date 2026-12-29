@@ -8,6 +8,7 @@ const attendanceDeviceSchema = new mongoose.Schema(
     keyHash: { type: String, required: true, unique: true, select: false }, // the key itself is only shown once
     lastSeenAt: { type: Date, default: null }, // any message, including heartbeats
     lastPunchAt: { type: Date, default: null },
+    syncedUntil: { type: Date, default: null }, // stored records were fetched from the device up to here
   },
   { timestamps: true }
 );

@@ -19,6 +19,8 @@ const employeeSchema = new mongoose.Schema(
     bankAccountTitle: { type: String, trim: true, default: '' },
     // The person's ID on the attendance device and in Hik-Connect. Empty = not on the device.
     deviceUserId: { type: String, trim: true, maxlength: 64, default: '' },
+    // Can check in from the portal anywhere, even when the company has an office location or a device.
+    worksRemotely: { type: Boolean, default: false },
     shift: { type: mongoose.Schema.Types.ObjectId, ref: 'Shift', default: null }, // null = company default
     basicSalary: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ['active', 'inactive', 'terminated'], default: 'active' },

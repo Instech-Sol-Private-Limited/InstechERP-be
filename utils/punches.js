@@ -22,21 +22,22 @@ async function saveDay(employee, shift, date, times) {
   await row.save();
 }
 
-// Updates attendance from the employee's punches: all of them, or only those around `near`.
-async function recordPunches(employee, near) {
+// Updates attendance from the employee's punches: all of them, or only the days from `from` to `to`.
+async function recordPunches(employee, from, to = from) {
   if (!employee.deviceUserId) return;
   const shift = await shiftFor(employee);
   const filter = { owner: employee.owner, personId: employee.deviceUserId };
-  if (near) filter.time = { $gte: new Date(near.getTime() - 30 * HOUR), $lte: new Date(near.getTime() + 30 * HOUR) };
+  if (from) filter.time = { $gte: new Date(from.getTime() - 30 * HOUR), $lte: new Date(to.getTime() + 30 * HOUR) };
   const punches = await Punch.find(filter).select('time').sort('time').lean();
   const days = new Map();
   punches.forEach(({ time }) => {
     const { date } = shiftMoment(shift, time);
     days.set(date, [...(days.get(date) || []), time]);
   });
-  const nearDate = near && shiftMoment(shift, near).date;
+  const firstDate = from && shiftMoment(shift, from).date;
+  const lastDate = from && shiftMoment(shift, to).date;
   for (const [date, times] of days) {
-    if (near && date !== nearDate) continue;
+    if (from && (date < firstDate || date > lastDate)) continue; // may be missing punches
     try {
       await saveDay(employee, shift, date, times);
     } catch (err) {

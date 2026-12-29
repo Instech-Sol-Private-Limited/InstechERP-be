@@ -5,6 +5,7 @@ const Employee = require('../models/Employee');
 const LeaveRequest = require('../models/LeaveRequest');
 const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const { adoptOldLeave, canDecide, canWithdraw, decide } = require('../utils/approvals');
+const { officeFor } = require('../utils/officeLocation');
 const { monthlyTimesheet } = require('../utils/timesheet');
 const { todayKey, isDateKey, isMonthKey } = require('../utils/calendar');
 
@@ -57,6 +58,25 @@ attendance.get('/timesheet/:employee', async (req, res, next) => {
     const employee = await Employee.findOne({ _id: req.params.employee, owner: req.companyOwnerId }).select('employeeName owner shift dateOfJoining').lean();
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
     res.json({ success: true, data: { employeeName: employee.employeeName, ...(await monthlyTimesheet(employee, month)) } });
+  } catch (err) { next(err); }
+});
+
+const visibleOffice = ({ officeOnly, latitude, longitude, radius }) => ({ officeOnly, latitude, longitude, radius });
+
+attendance.get('/office', async (req, res, next) => {
+  try {
+    res.json({ success: true, data: visibleOffice(await officeFor(req.companyOwnerId)) });
+  } catch (err) { next(err); }
+});
+
+attendance.put('/office', restrictTo('superadmin', 'hr'), async (req, res, next) => {
+  try {
+    const office = await officeFor(req.companyOwnerId);
+    ['officeOnly', 'latitude', 'longitude', 'radius'].forEach((k) => { if (req.body[k] !== undefined) office[k] = req.body[k]; });
+    if (office.officeOnly && (office.latitude === null || office.longitude === null)) return res.status(400).json({ success: false, message: 'Set the office location first.' });
+    office.updatedBy = req.user._id;
+    await office.save();
+    res.json({ success: true, data: visibleOffice(office) });
   } catch (err) { next(err); }
 });
 

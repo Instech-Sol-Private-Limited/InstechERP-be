@@ -12,6 +12,7 @@ const { startApproval } = require('../utils/approvals');
 const { requestEvent, waitingEvent } = require('../utils/recordEvents');
 const { withScore } = require('../utils/performance');
 const { shiftFor, workingDaysOf, shiftMoment } = require('../utils/shifts');
+const { requiredOffice, locationProblem } = require('../utils/officeLocation');
 const { monthlyTimesheet } = require('../utils/timesheet');
 const { todayKey, isDateKey, isMonthKey, workingDays } = require('../utils/calendar');
 
@@ -31,17 +32,20 @@ router.get('/', async (req, res, next) => {
     const shift = await myShift(req);
     const today = shiftMoment(shift).date;
     const [profile, attendanceToday, pendingLeaves, approvedLeaves, assignments] = await Promise.all([
-      Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('employeeName email contactNumber designation department supervisor manager workLocation dateOfJoining deviceUserId').populate('manager', 'name').lean(),
+      Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('employeeName email contactNumber designation department supervisor manager workLocation dateOfJoining deviceUserId worksRemotely owner').populate('manager', 'name').lean(),
       Attendance.findOne({ ...mine(req), date: today }).lean(),
       LeaveRequest.countDocuments({ ...mine(req), status: 'pending' }),
       LeaveRequest.find({ ...mine(req), status: 'approved', startDate: { $gte: `${today.slice(0, 4)}-01-01`, $lte: `${today.slice(0, 4)}-12-31` } }).select('type days').lean(),
       ProjectAssignment.countDocuments({ ...mine(req), status: 'active' }),
     ]);
+    const { deviceUserId, worksRemotely, owner, ...details } = profile;
+    const usesDevice = !!deviceUserId && !worksRemotely;
+    const needsLocation = !usesDevice && !!(await requiredOffice({ owner, worksRemotely }));
     const leaveDaysByType = {};
     approvedLeaves.forEach((l) => { leaveDaysByType[l.type] = (leaveDaysByType[l.type] || 0) + l.days; });
     res.json({
       success: true,
-      data: { today, usesDevice: !!profile?.deviceUserId, shift: shift && { name: shift.name, startTime: shift.startTime, endTime: shift.endTime, workingDays: shift.workingDays, graceMinutes: shift.graceMinutes }, profile, attendanceToday, pendingLeaves, leaveDaysThisYear: approvedLeaves.reduce((s, l) => s + l.days, 0), leaveDaysByType, activeAssignments: assignments },
+      data: { today, usesDevice, needsLocation, shift: shift && { name: shift.name, startTime: shift.startTime, endTime: shift.endTime, workingDays: shift.workingDays, graceMinutes: shift.graceMinutes }, profile: details, attendanceToday, pendingLeaves, leaveDaysThisYear: approvedLeaves.reduce((s, l) => s + l.days, 0), leaveDaysByType, activeAssignments: assignments },
     });
   } catch (err) { next(err); }
 });
@@ -55,15 +59,20 @@ router.get('/timesheet', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// Employees on the attendance device clock in there, not from the portal.
-const portalClockOnly = async (req, res, next) => {
+// Employees on the attendance device clock in there, and the others at the office when the company
+// asks for that. Someone who works remotely can use the portal from anywhere.
+const mayClockHere = async (req, res, next) => {
   try {
-    if (await Employee.exists({ _id: req.user.employee, deviceUserId: { $gt: '' } })) return res.status(409).json({ success: false, message: 'Your attendance comes from the attendance device.' });
+    const employee = await Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('owner deviceUserId worksRemotely').lean();
+    if (employee.deviceUserId && !employee.worksRemotely) return res.status(409).json({ success: false, message: 'Your attendance comes from the attendance device.' });
+    const office = await requiredOffice(employee);
+    const problem = office && locationProblem(office, req.body);
+    if (problem) return res.status(403).json({ success: false, message: problem });
     next();
   } catch (err) { next(err); }
 };
 
-router.post('/attendance/check-in', portalClockOnly, async (req, res, next) => {
+router.post('/attendance/check-in', mayClockHere, async (req, res, next) => {
   try {
     const now = new Date();
     const { date, lateMinutes } = shiftMoment(await myShift(req), now);
@@ -78,7 +87,7 @@ router.post('/attendance/check-in', portalClockOnly, async (req, res, next) => {
   }
 });
 
-router.post('/attendance/check-out', portalClockOnly, async (req, res, next) => {
+router.post('/attendance/check-out', mayClockHere, async (req, res, next) => {
   try {
     // The latest open check-in, so a shift that passes midnight can still be closed.
     const row = await Attendance.findOne({ ...mine(req), checkIn: { $gte: new Date(Date.now() - 18 * 60 * 60 * 1000) }, checkOut: null }).sort('-date');
