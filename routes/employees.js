@@ -11,6 +11,8 @@ const EmployeeAsset = require('../models/EmployeeAsset');
 const Journey = require('../models/Journey');
 const Settlement = require('../models/Settlement');
 const StaffLoan = require('../models/StaffLoan');
+const DailyUpdate = require('../models/DailyUpdate');
+const DeveloperSkill = require('../models/DeveloperSkill');
 const ProjectTask = require('../models/ProjectTask');
 const PolicyAcknowledgement = require('../models/PolicyAcknowledgement');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
@@ -174,6 +176,8 @@ router.delete('/:id', canManage, async (req, res, next) => {
       Journey.deleteMany({ employee: employee._id }),
       PolicyAcknowledgement.deleteMany({ employee: employee._id }),
       EmployeeAsset.deleteMany({ employee: employee._id }),
+      DailyUpdate.deleteMany({ employee: employee._id }),
+      DeveloperSkill.deleteMany({ employee: employee._id }),
       ProjectTask.updateMany({ assignee: employee._id }, { assignee: null }),
     ]);
     res.json({ success: true, message: 'Employee deleted.' });

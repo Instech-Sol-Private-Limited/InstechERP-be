@@ -17,6 +17,7 @@ const ChangeRequest = require('../models/ChangeRequest');
 const ProjectPlan = require('../models/ProjectPlan');
 const ProjectTask = require('../models/ProjectTask');
 const ProjectUpdate = require('../models/ProjectUpdate');
+const DEVELOPMENT = ['CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechSheet', 'TechNote'].map((name) => require(`../models/${name}`));
 const { noteStage } = require('../utils/projects/progress');
 const { assertOpen } = require('../utils/accounts/periods');
 const { projectCreated, projectChanged } = require('../utils/recordEvents');
@@ -318,7 +319,7 @@ router.delete('/:id', canManage, async (req, res, next) => {
       Invoice.deleteMany({ project: req.params.id }),
       ProjectAssignment.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
       TimeLog.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
-      ...[ProjectPlan, ProjectTask, ProjectUpdate, ChangeRequest].map((model) => model.deleteMany({ project: req.params.id })),
+      ...[ProjectPlan, ProjectTask, ProjectUpdate, ChangeRequest, ...DEVELOPMENT].map((model) => model.deleteMany({ project: req.params.id })),
     ]);
     res.json({ success: true, message: 'Project, payments, assignments and time logs deleted.' });
   } catch (err) { next(err); }

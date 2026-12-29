@@ -5,5 +5,9 @@ const SOURCES = [
   { key: 'hoursUsed', name: 'Hours used against estimates', unit: '%', better: 'lower', target: 110 },
   { key: 'tasksDone', name: 'Tasks finished', unit: 'tasks', better: 'higher', target: 10 },
   { key: 'hours', name: 'Hours logged on projects', unit: 'hours', better: 'higher', target: 120 },
+  // From code reviews and bugs (see measureDevelopers in utils/development/metrics.js).
+  { key: 'reviewsOnTime', name: 'Code reviews answered on time', unit: '%', better: 'higher', target: 90 },
+  { key: 'reviewsDone', name: 'Code reviews done', unit: 'reviews', better: 'higher', target: 8 },
+  { key: 'bugsFixed', name: 'Bugs fixed', unit: 'bugs', better: 'higher', target: 5 },
 ];
 module.exports = { SOURCES, SOURCE_KEYS: SOURCES.map((s) => s.key) };

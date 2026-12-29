@@ -3,6 +3,9 @@ const express = require('express');
 const Employee = require('../../models/Employee');
 const ProjectPlan = require('../../models/ProjectPlan');
 const ProjectTask = require('../../models/ProjectTask');
+const BugReport = require('../../models/BugReport');
+const CodeReview = require('../../models/CodeReview');
+const Release = require('../../models/Release');
 const TimeLog = require('../../models/TimeLog');
 const { protect } = require('../../middleware/auth');
 const { fail, findProject, noPasswords, pick, projectsOnly, route, same } = require('../../utils/projects/access');
@@ -69,6 +72,7 @@ router.delete('/:id', route(async (req) => {
   const { task, project } = await findTask(req);
   await task.deleteOne();
   await TimeLog.updateMany({ task: task._id }, { task: null }); // the hours were still worked
+  await Promise.all([BugReport.deleteOne({ task: task._id }), CodeReview.updateMany({ task: task._id }, { task: null }), Release.updateMany({ tasks: task._id }, { $pull: { tasks: task._id } })]);
   await updateProgress(project._id);
   return null;
 }));

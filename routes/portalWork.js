@@ -9,6 +9,8 @@ const { fail, noPasswords, route, same } = require('../utils/projects/access');
 const { taskEvent } = require('../utils/projects/events');
 const { COUNTED } = require('../utils/projects/metrics');
 const { updateProgress } = require('../utils/projects/progress');
+const { projectsWorkedOn } = require('../utils/development/access');
+const { checkReviewed } = require('../utils/development/reviews');
 const { addDays, isDateKey, todayKey } = require('../utils/calendar');
 
 const router = express.Router(); // routes/portal.js has checked who is signed in
@@ -17,13 +19,7 @@ const mine = (req) => ({ owner: req.companyOwnerId, employee: req.user.employee 
 const PROJECT_FIELDS = 'name status priority deadline deliveryStage completionPercent projectManagers';
 const LOG_DAYS = 14; // how far back hours can be added
 
-const myProjects = async (req) => {
-  const [assigned, working] = await Promise.all([
-    ProjectAssignment.distinct('project', { ...mine(req), status: { $ne: 'completed' } }),
-    ProjectTask.distinct('project', { owner: req.companyOwnerId, assignee: req.user.employee, status: { $ne: 'done' } }),
-  ]);
-  return [...assigned, ...working];
-};
+const myProjects = (req) => projectsWorkedOn(req.companyOwnerId, req.user.employee);
 const checkProject = async (req, id) => {
   if (!(await myProjects(req)).some((p) => same(p, id))) throw fail(404, 'You are not on this project.');
 };
@@ -74,7 +70,10 @@ router.patch('/tasks/:id', route(async (req) => {
   if (status !== undefined) {
     if (!['todo', 'in_progress', 'review'].includes(status)) throw fail(403, 'Your project manager checks the task and finishes it.');
     task.status = status;
-    if (status === 'review') task.blocked = '';
+    if (status === 'review') {
+      if (before.status !== 'review' && req.user.role === 'developer') await checkReviewed(task); // only developers can ask for one
+      task.blocked = '';
+    }
   }
   if (blocked !== undefined) task.blocked = String(blocked).trim();
   if (link !== undefined) {
