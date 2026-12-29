@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { protect, restrictTo } = require('../middleware/auth');
+const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const Project = require('../models/Project');
 const Payment = require('../models/Payment');
 const Expense = require('../models/Expense');
@@ -10,9 +10,10 @@ const TimeLog = require('../models/TimeLog');
 const ProjectAssignment = require('../models/ProjectAssignment');
 const User = require('../models/User');
 const { getCurrencySetting, toPKR, toUSD } = require('../utils/currency');
+const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { rangeFromQuery, groupKey } = require('../utils/reporting');
 
-router.use(protect, restrictTo('superadmin', 'admin'));
+router.use(protect, restrictTo('superadmin', 'admin', 'accountant'), requirePermission('reports'));
 
 const companyMemberIds = async (req) => {
   const members = await User.find({ $or: [{ _id: req.companyOwnerId }, { companyOwner: req.companyOwnerId }, { createdBy: req.companyOwnerId }] }).select('_id').lean();
@@ -28,6 +29,7 @@ router.get('/enterprise', async (req, res, next) => {
   try {
     const { start, end, periodType } = rangeFromQuery(req.query);
     const memberIds = await companyMemberIds(req);
+    const salaries = canSeeSalaries(req.user);
     const setting = await getCurrencySetting(req.companyOwnerId);
     const rate = setting.usdToPkrRate || 280;
     const projectFilter = { user: { $in: memberIds } };
@@ -38,26 +40,33 @@ router.get('/enterprise', async (req, res, next) => {
     const [projects, payments, expenses, payrolls, runs, logs, assignments] = await Promise.all([
       Project.find(projectFilter).populate('projectManagers', 'name email role').lean(),
       Payment.find({ user: { $in: memberIds }, date: { $gte: start, $lt: end }, ...(req.query.paymentStatus ? { status: req.query.paymentStatus } : {}) }).populate('project', 'name platform currency').lean(),
-      Expense.find({ owner: req.companyOwnerId, date: { $gte: start, $lt: end }, ...(req.query.expenseCategory ? { category: req.query.expenseCategory } : {}), ...(req.query.expenseStatus ? { status: req.query.expenseStatus } : {}) }).lean(),
-      Payroll.find({ owner: req.companyOwnerId, ...(req.query.month ? { month: req.query.month } : {}), ...(req.query.payrollStatus ? { status: req.query.payrollStatus } : {}) }).lean(),
-      PayrollRun.find({ owner: req.companyOwnerId, createdAt: { $gte: start, $lt: end } }).populate('createdBy', 'name role').populate('reviewedBy', 'name role').sort('-createdAt').lean(),
+      Expense.find({ owner: req.companyOwnerId, ...visibleExpenses(req.user), date: { $gte: start, $lt: end }, ...(req.query.expenseCategory ? { category: req.query.expenseCategory } : {}), ...(req.query.expenseStatus ? { status: req.query.expenseStatus } : {}) }).lean(),
+      !salaries ? [] : Payroll.find({ owner: req.companyOwnerId, ...(req.query.month ? { month: req.query.month } : {}), ...(req.query.payrollStatus ? { status: req.query.payrollStatus } : {}) }).lean(),
+      !salaries ? [] : PayrollRun.find({ owner: req.companyOwnerId, createdAt: { $gte: start, $lt: end } }).populate('createdBy', 'name role').populate('reviewedBy', 'name role').sort('-createdAt').lean(),
       TimeLog.find({ owner: req.companyOwnerId, date: { $gte: start, $lt: end } }).populate('project', 'name').populate('employee', 'employeeName department').populate('loggedBy', 'name role').lean(),
       ProjectAssignment.find({ owner: req.companyOwnerId }).populate('project', 'name status platform').populate('employee', 'employeeName designation department status').lean(),
     ]);
 
+    // Totals count money that has moved, like the dashboard. A status filter overrides that.
+    const countedPayments = req.query.paymentStatus ? payments : payments.filter((p) => p.status !== 'pending');
+    const countedExpenses = req.query.expenseStatus ? expenses : expenses.filter((e) => e.status !== 'pending');
+    const countedPayrolls = (req.query.payrollStatus ? payrolls : payrolls.filter((p) => p.status === 'paid')).filter((p) => {
+      const d = new Date(`${p.month}-01T00:00:00.000Z`);
+      return d >= start && d < end;
+    });
+
     const buckets = {};
-    payments.filter((p) => p.status !== 'pending').forEach((p) => {
+    countedPayments.forEach((p) => {
       const net = Number(p.netAmount ?? Math.max((p.amount || 0) - (p.feeAmount || 0), 0));
       const key = groupKey(p.date, periodType);
       addBucket(buckets, key, { incomeUSD: toUSD(net, p.currency || p.project?.currency || 'USD', rate), incomePKR: toPKR(net, p.currency || p.project?.currency || 'USD', rate) });
     });
-    expenses.filter((e) => e.status !== 'pending').forEach((e) => {
+    countedExpenses.forEach((e) => {
       const key = groupKey(e.date, periodType);
       addBucket(buckets, key, { expensesUSD: toUSD(e.amount || 0, e.currency || 'PKR', rate), expensesPKR: toPKR(e.amount || 0, e.currency || 'PKR', rate) });
     });
-    payrolls.forEach((p) => {
-      const d = new Date(`${p.month || new Date().toISOString().slice(0,7)}-01T00:00:00.000Z`);
-      if (d < start || d >= end) return;
+    countedPayrolls.forEach((p) => {
+      const d = new Date(`${p.month}-01T00:00:00.000Z`);
       const key = groupKey(d, periodType);
       addBucket(buckets, key, { payrollUSD: toUSD(p.netSalary || 0, p.currency || 'PKR', rate), payrollPKR: toPKR(p.netSalary || 0, p.currency || 'PKR', rate) });
     });
@@ -81,14 +90,15 @@ router.get('/enterprise', async (req, res, next) => {
     totals.profitPKR = totals.incomePKR - totals.expensesPKR - totals.payrollPKR;
 
     const expenseByCategory = {};
-    expenses.forEach((e) => { expenseByCategory[e.category] = (expenseByCategory[e.category] || 0) + toPKR(e.amount || 0, e.currency || 'PKR', rate); });
+    countedExpenses.forEach((e) => { expenseByCategory[e.category] = (expenseByCategory[e.category] || 0) + toPKR(e.amount || 0, e.currency || 'PKR', rate); });
     const payrollByDepartment = {};
-    payrolls.forEach((p) => { payrollByDepartment[p.department || 'General'] = (payrollByDepartment[p.department || 'General'] || 0) + toPKR(p.netSalary || 0, p.currency || 'PKR', rate); });
+    countedPayrolls.forEach((p) => { payrollByDepartment[p.department || 'General'] = (payrollByDepartment[p.department || 'General'] || 0) + toPKR(p.netSalary || 0, p.currency || 'PKR', rate); });
     const projectHealth = projects.reduce((acc, p) => { const k = p.healthStatus || 'on_track'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});
 
     res.json({
       success: true,
       data: {
+        salariesHidden: !salaries,
         filters: { start, end, periodType, exchangeRate: rate },
         totals,
         timeline,

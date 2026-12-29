@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const Employee = require('../models/Employee');
 
 const protect = async (req, res, next) => {
   try {
@@ -10,6 +11,9 @@ const protect = async (req, res, next) => {
     const user = await User.findById(decoded.id).select('-password');
     if (!user) return res.status(401).json({ success: false, message: 'User no longer exists.' });
     if (user.status === 'disabled') return res.status(403).json({ success: false, message: 'Your account is disabled.' });
+    if (user.role === 'employee' && !(await Employee.exists({ _id: user.employee, status: 'active' }))) {
+      return res.status(403).json({ success: false, message: 'Your employee record is no longer active.' });
+    }
     req.user = user;
     req.companyOwnerId = user.role === 'superadmin' ? user._id : (user.companyOwner || user.createdBy || user._id);
     next();

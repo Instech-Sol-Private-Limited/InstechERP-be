@@ -8,12 +8,14 @@ const Payroll = require('../models/Payroll');
 const ProjectAssignment = require('../models/ProjectAssignment');
 const TimeLog = require('../models/TimeLog');
 const User = require('../models/User');
-const { protect, restrictTo } = require('../middleware/auth');
+const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require('../utils/currency');
+const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { recalcProjectFinancials } = require('../utils/projectOps');
 
 router.use(protect);
-router.use(restrictTo('superadmin', 'admin'));
+router.use(restrictTo('superadmin', 'admin', 'accountant'), requirePermission('projects'));
+const canManage = restrictTo('superadmin', 'admin'); // the accountant can only view projects
 
 const companyMemberIds = async (req) => {
   const members = await User.find({
@@ -26,12 +28,24 @@ const projectFilter = async (req) => ({ user: { $in: await companyMemberIds(req)
 
 async function enrichProjects(projects, setting) {
   const rate = setting?.usdToPkrRate || 280;
-  return Promise.all(projects.map(async (p) => {
-    const [paymentCount, assignments, latestLog] = await Promise.all([
-      Payment.countDocuments({ project: p._id }),
-      ProjectAssignment.find({ project: p._id }).populate('employee', 'employeeName designation department status').lean(),
-      TimeLog.findOne({ project: p._id }).populate('employee', 'employeeName').populate('loggedBy', 'name role').sort('-date -createdAt').lean(),
-    ]);
+  const ids = projects.map((p) => p._id);
+  const [payments, assignments, logs] = await Promise.all([
+    Payment.find({ project: { $in: ids } }).select('project').lean(),
+    ProjectAssignment.find({ project: { $in: ids } }).select('project employee').lean(),
+    TimeLog.find({ project: { $in: ids } }).select('project').sort('-date -createdAt').lean(),
+  ]);
+
+  const paymentCount = {};
+  payments.forEach((p) => { paymentCount[p.project] = (paymentCount[p.project] || 0) + 1; });
+  const assignedEmployees = {};
+  assignments.forEach((a) => { (assignedEmployees[a.project] ||= []).push(String(a.employee)); });
+  const latestLogId = {};
+  logs.forEach((l) => { latestLogId[l.project] ||= l._id; }); // newest first
+  const latestLogs = await TimeLog.find({ _id: { $in: Object.values(latestLogId) } }).populate('employee', 'employeeName').populate('loggedBy', 'name role').lean();
+  const latestLog = Object.fromEntries(latestLogs.map((l) => [String(l.project), l]));
+
+  return projects.map((p) => {
+    const id = String(p._id);
     return {
       ...p,
       currency: normalizeCurrency(p.currency, p.platform === 'direct' ? 'PKR' : 'USD'),
@@ -44,12 +58,12 @@ async function enrichProjects(projects, setting) {
       hourlyRateUSD: toUSD(p.hourlyRate || 0, p.currency, rate),
       hourlyRatePKR: toPKR(p.hourlyRate || 0, p.currency, rate),
       exchangeRate: rate,
-      paymentCount,
-      assignmentCount: assignments.length,
-      resourceCount: new Set(assignments.map((a) => String(a.employee?._id || a.employee))).size,
-      latestTimeLog: latestLog,
+      paymentCount: paymentCount[id] || 0,
+      assignmentCount: (assignedEmployees[id] || []).length,
+      resourceCount: new Set(assignedEmployees[id]).size,
+      latestTimeLog: latestLog[id] || null,
     };
-  }));
+  });
 }
 
 router.get('/', async (req, res, next) => {
@@ -83,8 +97,9 @@ router.get('/stats', async (req, res, next) => {
     const [projects, payments, expenses, payrolls, assignments, timeLogs] = await Promise.all([
       Project.find({ user: { $in: memberIds } }).lean(),
       Payment.find({ user: { $in: memberIds } }).lean(),
-      Expense.find({ owner: req.companyOwnerId }).lean(),
-      Payroll.find({ owner: req.companyOwnerId }).lean(),
+      // Without salary access, payroll is left out and profit is before salaries.
+      Expense.find({ owner: req.companyOwnerId, ...visibleExpenses(req.user) }).lean(),
+      canSeeSalaries(req.user) ? Payroll.find({ owner: req.companyOwnerId }).lean() : [],
       ProjectAssignment.find({ owner: req.companyOwnerId }).lean(),
       TimeLog.find({ owner: req.companyOwnerId }).lean(),
     ]);
@@ -156,6 +171,7 @@ router.get('/stats', async (req, res, next) => {
     res.json({
       success: true,
       data: {
+        salariesHidden: !canSeeSalaries(req.user),
         exchangeRate: rate,
         totalEarned, totalEarnedUSD, totalEarnedPKR,
         totalFees, totalFeesUSD, totalFeesPKR,
@@ -209,7 +225,7 @@ router.get('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', [
+router.post('/', canManage, [
   body('name').trim().notEmpty().withMessage('Project name is required'),
   body('platform').isIn(['upwork', 'fiverr', 'direct', 'other']).withMessage('Invalid platform'),
   body('type').isIn(['hourly', 'fixed']).withMessage('Type must be hourly or fixed'),
@@ -247,7 +263,7 @@ router.post('/', [
   } catch (err) { next(err); }
 });
 
-router.patch('/:id', async (req, res, next) => {
+router.patch('/:id', canManage, async (req, res, next) => {
   try {
     const allowed = ['name', 'description', 'platform', 'clientName', 'clientEmail', 'priority', 'serviceFeePercent', 'taxPercent', 'deadline', 'tags', 'status', 'hourlyRate', 'fixedAmount', 'currency', 'endDate', 'projectManagers', 'deliveryStage', 'healthStatus', 'completionPercent'];
     const updates = {};
@@ -272,7 +288,7 @@ router.patch('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', canManage, async (req, res, next) => {
   try {
     const project = await Project.findOneAndDelete({ _id: req.params.id, ...(await projectFilter(req)) });
     if (!project) return res.status(404).json({ success: false, message: 'Project not found.' });

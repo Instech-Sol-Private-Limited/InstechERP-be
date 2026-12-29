@@ -5,6 +5,7 @@
  *   npm run seed
  */
 const path = require('path');
+const crypto = require('crypto');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
@@ -14,7 +15,7 @@ const CurrencySetting = require('./models/CurrencySetting');
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/instech_erp';
 const SUPERADMIN_EMAIL = process.env.SUPERADMIN_EMAIL || 'admin@instechsol.com';
-const SUPERADMIN_PASSWORD = process.env.SUPERADMIN_PASSWORD || 'Admin@123';
+const SUPERADMIN_PASSWORD = process.env.SUPERADMIN_PASSWORD;
 const SUPERADMIN_NAME = process.env.SUPERADMIN_NAME || 'Instech Sol Super Admin';
 
 async function seed() {
@@ -23,11 +24,13 @@ async function seed() {
 
   let user = await User.findOne({ email: SUPERADMIN_EMAIL }).select('+password');
 
+  const newPassword = SUPERADMIN_PASSWORD || (user ? null : crypto.randomBytes(12).toString('base64url'));
+
   if (!user) {
     user = new User({
       name: SUPERADMIN_NAME,
       email: SUPERADMIN_EMAIL,
-      password: SUPERADMIN_PASSWORD,
+      password: newPassword,
       role: 'superadmin',
       status: 'active',
       currency: 'USD',
@@ -40,9 +43,9 @@ async function seed() {
     user.role = 'superadmin';
     user.status = 'active';
     user.companyOwner = user.companyOwner || user._id;
-    user.password = SUPERADMIN_PASSWORD; // reset to known password for local setup
+    if (newPassword) user.password = newPassword;
     await user.save();
-    console.log('✅ Existing Super Admin updated and password reset');
+    console.log('✅ Existing Super Admin updated' + (newPassword ? ' and password reset' : '; password left unchanged'));
   }
 
   await CurrencySetting.findOneAndUpdate({ owner: user.companyOwner || user._id }, { usdToPkrRate: Number(process.env.USD_TO_PKR_RATE || 280), updatedBy: user._id }, { upsert: true, new: true, setDefaultsOnInsert: true });
@@ -50,8 +53,8 @@ async function seed() {
 
   console.log('\nSuper Admin Login');
   console.log('Email:    ' + SUPERADMIN_EMAIL);
-  console.log('Password: ' + SUPERADMIN_PASSWORD);
-  console.log('\n⚠️ Change this password after first login.');
+  if (SUPERADMIN_PASSWORD) console.log('Password: the SUPERADMIN_PASSWORD you set');
+  else if (newPassword) console.log('Password: ' + newPassword + '\n\n⚠️ Generated for you and shown only once. Change it after first login.');
 }
 
 seed()

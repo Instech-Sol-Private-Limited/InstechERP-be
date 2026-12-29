@@ -4,10 +4,12 @@ const { body, validationResult } = require('express-validator');
 const Payroll = require('../models/Payroll');
 const Employee = require('../models/Employee');
 const PayrollRun = require('../models/PayrollRun');
-const { protect, requirePermission } = require('../middleware/auth');
+const { protect, requirePermission, restrictTo } = require('../middleware/auth');
 const { getCurrencySetting, toPKR, toUSD, normalizeCurrency } = require('../utils/currency');
+const { SALARY_ROLES } = require('../utils/salaryAccess');
+const { containsText } = require('../utils/query');
 
-router.use(protect, requirePermission('payrolls'));
+router.use(protect, restrictTo(...SALARY_ROLES), requirePermission('payrolls'));
 
 async function syncOpenPayrollRuns(owner, month, byUserId) {
   if (!month) return;
@@ -27,6 +29,17 @@ async function syncOpenPayrollRuns(owner, month, byUserId) {
 }
 
 
+// Once a salary sheet is approved, its amounts are what was signed off. Payment
+// details (status, paid date, method, note) can still change.
+const SIGNED_OFF_FIELDS = ['employee','employeeName','currency','month','baseSalary','allowance','bonus','overtime','deductions','advance','loanDeduction','tax'];
+const isSignedOff = (payrollId, owner) => PayrollRun.exists({ owner, payrolls: payrollId, status: { $in: ['approved', 'paid'] } });
+const LOCKED_MESSAGE = 'This payroll is part of an approved salary sheet. Ask the Super Admin to request an amendment before changing it.';
+
+const findDuplicate = (owner, employee, month, exceptId) => (employee
+  ? Payroll.exists({ owner, employee, month, ...(exceptId ? { _id: { $ne: exceptId } } : {}) })
+  : null);
+const DUPLICATE_MESSAGE = 'This employee already has a payroll record for that month. Edit the existing record instead.';
+
 router.get('/', async (req, res, next) => {
   try {
     const { status, month, year, employee, department, q, sort = '-month' } = req.query;
@@ -34,8 +47,8 @@ router.get('/', async (req, res, next) => {
     if (status) filter.status = status;
     if (month) filter.month = month;
     if (!month && year) filter.month = new RegExp(`^${year}-`);
-    if (department) filter.department = new RegExp(department, 'i');
-    if (q) filter.$or = [{ employeeName: new RegExp(q, 'i') }, { role: new RegExp(q, 'i') }, { department: new RegExp(q, 'i') }];
+    if (department) filter.department = containsText(department);
+    if (q) filter.$or = [{ employeeName: containsText(q) }, { role: containsText(q) }, { department: containsText(q) }];
     if (employee) filter.employee = employee;
     const setting = await getCurrencySetting(req.companyOwnerId);
     const rate = setting.usdToPkrRate || 280;
@@ -53,12 +66,16 @@ router.post('/', [
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
     let employeeDoc = null;
-    if (req.body.employee) employeeDoc = await Employee.findOne({ _id: req.body.employee, owner: req.companyOwnerId });
+    if (req.body.employee) {
+      employeeDoc = await Employee.findOne({ _id: req.body.employee, owner: req.companyOwnerId });
+      if (!employeeDoc) return res.status(404).json({ success: false, message: 'Employee not found.' });
+      if (await findDuplicate(req.companyOwnerId, employeeDoc._id, req.body.month)) return res.status(409).json({ success: false, message: DUPLICATE_MESSAGE });
+    }
     const payload = {
       ...req.body,
       owner: req.companyOwnerId,
       createdBy: req.user._id,
-      employee: employeeDoc?._id || req.body.employee || null,
+      employee: employeeDoc?._id || null,
       employeeName: req.body.employeeName || employeeDoc?.employeeName,
       role: req.body.role || employeeDoc?.designation || '',
       department: req.body.department || employeeDoc?.department || '',
@@ -77,11 +94,23 @@ router.patch('/:id', async (req, res, next) => {
     const payroll = await Payroll.findOne({ _id: req.params.id, owner: req.companyOwnerId });
     if (!payroll) return res.status(404).json({ success: false, message: 'Payroll record not found.' });
 
+    const previousMonth = payroll.month;
     allowed.forEach((k) => {
-      if (req.body[k] !== undefined) payroll[k] = req.body[k];
+      if (req.body[k] !== undefined) payroll[k] = k === 'employee' ? (req.body[k] || null) : req.body[k];
     });
 
+    if (SIGNED_OFF_FIELDS.some((k) => payroll.isModified(k)) && await isSignedOff(payroll._id, req.companyOwnerId)) {
+      return res.status(409).json({ success: false, message: LOCKED_MESSAGE });
+    }
+    if (payroll.isModified('employee') && payroll.employee && !(await Employee.exists({ _id: payroll.employee, owner: req.companyOwnerId }))) {
+      return res.status(404).json({ success: false, message: 'Employee not found.' });
+    }
+    if ((payroll.isModified('employee') || payroll.isModified('month')) && await findDuplicate(req.companyOwnerId, payroll.employee, payroll.month, payroll._id)) {
+      return res.status(409).json({ success: false, message: DUPLICATE_MESSAGE });
+    }
+
     await payroll.save();
+    if (previousMonth !== payroll.month) await syncOpenPayrollRuns(req.companyOwnerId, previousMonth, req.user._id);
     await syncOpenPayrollRuns(req.companyOwnerId, payroll.month, req.user._id);
     res.json({ success: true, data: payroll });
   } catch (err) { next(err); }
@@ -89,6 +118,7 @@ router.patch('/:id', async (req, res, next) => {
 
 router.delete('/:id', async (req, res, next) => {
   try {
+    if (await isSignedOff(req.params.id, req.companyOwnerId)) return res.status(409).json({ success: false, message: LOCKED_MESSAGE });
     const payroll = await Payroll.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId });
     if (!payroll) return res.status(404).json({ success: false, message: 'Payroll record not found.' });
     await syncOpenPayrollRuns(req.companyOwnerId, payroll.month, req.user._id);

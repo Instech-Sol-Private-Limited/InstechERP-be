@@ -10,6 +10,8 @@ const User = require('../models/User');
 
 router.use(protect, restrictTo('superadmin', 'admin', 'project_manager'));
 
+const canApproveLogs = (req) => ['superadmin', 'admin'].includes(req.user.role);
+
 const companyMembers = async (req) => {
   const members = await User.find({ $or: [{ _id: req.companyOwnerId }, { companyOwner: req.companyOwnerId }, { createdBy: req.companyOwnerId }] }).select('_id').lean();
   return members.map((m) => m._id);
@@ -40,7 +42,8 @@ async function loadWorkspace(req, limitLogs = 120) {
   const ids = await accessibleProjectIds(req);
   const [projects, employees, assignments, logs] = await Promise.all([
     Project.find({ _id: { $in: ids } }).populate('projectManagers', 'name email role status').sort('-lastActivityAt -updatedAt').lean(),
-    Employee.find({ owner: req.companyOwnerId }).sort('employeeName').lean(),
+    // Directory fields only: this feeds the PM workspace, so no salary, bank or CNIC details.
+    Employee.find({ owner: req.companyOwnerId }).select('employeeName designation department supervisor workLocation status').sort('employeeName').lean(),
     ProjectAssignment.find({ owner: req.companyOwnerId, project: { $in: ids } }).populate('project', 'name platform status priority deadline clientName deliveryStage healthStatus completionPercent operationalHours taskUpdateCount').populate('employee', 'employeeName designation department status').sort('-createdAt').lean(),
     TimeLog.find({ owner: req.companyOwnerId, project: { $in: ids } }).populate('project', 'name platform status deliveryStage healthStatus completionPercent').populate('employee', 'employeeName designation department').populate('loggedBy', 'name role').sort('-date -createdAt').limit(limitLogs).lean(),
   ]);
@@ -181,6 +184,9 @@ router.post('/time-logs', [
       const employee = await Employee.findOne({ _id: req.body.employee, owner: req.companyOwnerId });
       if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
     }
+    if (['approved', 'rejected'].includes(req.body.status) && !canApproveLogs(req)) {
+      return res.status(403).json({ success: false, message: 'Only Super Admin/Admin can approve or reject time logs.' });
+    }
     const log = await TimeLog.create({ ...req.body, owner: req.companyOwnerId, loggedBy: req.user._id });
     await log.populate('project', 'name platform status deliveryStage healthStatus completionPercent');
     await log.populate('employee', 'employeeName designation department');
@@ -198,8 +204,11 @@ router.patch('/time-logs/:id', async (req, res, next) => {
     const existing = await TimeLog.findOne({ _id: req.params.id, owner: req.companyOwnerId });
     if (!existing || !ids.includes(String(existing.project))) return res.status(404).json({ success: false, message: 'Time log not found.' });
     if (updates.project && !ids.includes(String(updates.project))) return res.status(404).json({ success: false, message: 'Project not found or not assigned to you.' });
-    if (updates.status && ['approved', 'rejected'].includes(updates.status) && !['superadmin', 'admin'].includes(req.user.role)) {
-      return res.status(403).json({ success: false, message: 'Only Super Admin/Admin can approve or reject time logs.' });
+    if (!canApproveLogs(req)) {
+      if (existing.status === 'approved') return res.status(409).json({ success: false, message: 'This time log is approved. Ask an admin to reopen it before changing it.' });
+      if (['approved', 'rejected'].includes(updates.status) && updates.status !== existing.status) {
+        return res.status(403).json({ success: false, message: 'Only Super Admin/Admin can approve or reject time logs.' });
+      }
     }
     const log = await TimeLog.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true }).populate('project', 'name platform status deliveryStage healthStatus completionPercent').populate('employee', 'employeeName designation department').populate('loggedBy', 'name role');
     res.json({ success: true, data: log });
@@ -211,6 +220,7 @@ router.delete('/time-logs/:id', async (req, res, next) => {
     const ids = (await accessibleProjectIds(req)).map(String);
     const existing = await TimeLog.findOne({ _id: req.params.id, owner: req.companyOwnerId });
     if (!existing || !ids.includes(String(existing.project))) return res.status(404).json({ success: false, message: 'Time log not found.' });
+    if (existing.status === 'approved' && !canApproveLogs(req)) return res.status(409).json({ success: false, message: 'This time log is approved. Ask an admin to reopen it before deleting it.' });
     await TimeLog.findByIdAndDelete(req.params.id);
     res.json({ success: true, message: 'Time log deleted.' });
   } catch (err) { next(err); }

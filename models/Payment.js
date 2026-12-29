@@ -56,4 +56,7 @@ const paymentSchema = new mongoose.Schema(
 
 // Payment totals are recalculated in route/service helpers so currency conversion stays accurate.
 
+paymentSchema.index({ project: 1, date: 1 });
+paymentSchema.index({ user: 1, date: -1 });
+
 module.exports = mongoose.model('Payment', paymentSchema);

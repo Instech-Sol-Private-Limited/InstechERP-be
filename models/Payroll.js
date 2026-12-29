@@ -65,4 +65,6 @@ payrollSchema.pre('findOneAndUpdate', async function (next) {
   next();
 });
 
+payrollSchema.index({ owner: 1, month: -1 });
+
 module.exports = mongoose.model('Payroll', payrollSchema);

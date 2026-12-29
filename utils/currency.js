@@ -6,8 +6,13 @@ const DEFAULT_USD_TO_PKR = 280;
 async function getCurrencySetting(ownerId) {
   let setting = await CurrencySetting.findOne({ owner: ownerId }).lean();
   if (!setting) {
-    setting = await CurrencySetting.create({ owner: ownerId, usdToPkrRate: DEFAULT_USD_TO_PKR });
-    setting = setting.toObject();
+    try {
+      setting = (await CurrencySetting.create({ owner: ownerId, usdToPkrRate: DEFAULT_USD_TO_PKR })).toObject();
+    } catch (err) {
+      // Pages load several lists at once, so another request may have just created it.
+      if (err.code !== 11000) throw err;
+      setting = await CurrencySetting.findOne({ owner: ownerId }).lean();
+    }
   }
   return setting;
 }

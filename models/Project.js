@@ -46,4 +46,7 @@ const projectSchema = new mongoose.Schema(
 
 projectSchema.virtual('paymentCount', { ref: 'Payment', localField: '_id', foreignField: 'project', count: true });
 
+projectSchema.index({ user: 1, createdAt: -1 });
+projectSchema.index({ projectManagers: 1 });
+
 module.exports = mongoose.model('Project', projectSchema);
