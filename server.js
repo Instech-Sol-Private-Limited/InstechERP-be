@@ -43,6 +43,9 @@ app.use('/api/approvals', require('./routes/approvals'));
 app.use('/api/expense-requests', require('./routes/expenseRequests'));
 app.use('/api/team', require('./routes/team'));
 app.use('/api/settings', require('./routes/settings'));
+app.use('/api/automations', require('./routes/automations'));
+app.use('/api/notifications', require('./routes/notifications'));
+app.use('/api/tasks', require('./routes/tasks'));
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -77,6 +80,7 @@ mongoose
   .connect(process.env.MONGODB_URI)
   .then(() => {
     console.log('✅ MongoDB connected');
+    require('./automation/engine').start();
     app.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
     });

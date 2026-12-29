@@ -12,6 +12,7 @@ const { protect, restrictTo, requirePermission } = require('../middleware/auth')
 const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require('../utils/currency');
 const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { recalcProjectFinancials } = require('../utils/projectOps');
+const { projectCreated, projectChanged } = require('../utils/recordEvents');
 
 router.use(protect);
 router.use(restrictTo('superadmin', 'admin', 'accountant'), requirePermission('projects'));
@@ -259,6 +260,7 @@ router.post('/', canManage, [
       deliveryStage, healthStatus, completionPercent,
     });
 
+    projectCreated(project, { owner: req.companyOwnerId, actor: req.user._id });
     res.status(201).json({ success: true, data: project });
   } catch (err) { next(err); }
 });
@@ -274,6 +276,7 @@ router.patch('/:id', canManage, async (req, res, next) => {
       updates.projectManagers = validManagers.map((m) => m._id);
     }
 
+    const before = await Project.findOne({ _id: req.params.id, ...(await projectFilter(req)) }).select('status deliveryStage healthStatus').lean();
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id, ...(await projectFilter(req)) },
       updates,
@@ -281,6 +284,7 @@ router.patch('/:id', canManage, async (req, res, next) => {
     ).populate('projectManagers', 'name email role status');
 
     if (!project) return res.status(404).json({ success: false, message: 'Project not found.' });
+    projectChanged(before, project, { owner: req.companyOwnerId, actor: req.user._id });
     if (['currency', 'serviceFeePercent', 'taxPercent', 'hourlyRate', 'fixedAmount'].some((field) => updates[field] !== undefined)) {
       await recalcProjectFinancials(project._id, req.companyOwnerId);
     }
