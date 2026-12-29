@@ -11,6 +11,7 @@ const { DEFAULT_STEPS, KINDS } = require('../utils/hr/journeySteps');
 const { canTick, closeIfDone, describe, ownsStep, startJourney, stepsOf } = require('../utils/hr/journeys');
 const { addDays, isDateKey, todayKey } = require('../utils/calendar');
 const { emitEvent } = require('../utils/events');
+const { employeeEvent } = require('../utils/recordEvents');
 const { hasFullAccess } = require('../utils/roles');
 
 const router = express.Router();
@@ -186,9 +187,7 @@ router.post('/:id/left', route(async (req) => {
   await User.updateMany({ employee: employee._id }, { status: 'disabled' });
   journey.leftAt = new Date();
   await journey.save();
-  if (previousStatus !== employee.status) {
-    emitEvent('people.employee_status_changed', { owner: req.companyOwnerId, actor: req.user._id, employee: employee._id, record: { kind: 'employee', id: employee._id, label: employee.employeeName }, data: { status: employee.status, previousStatus } });
-  }
+  if (previousStatus !== employee.status) employeeEvent('people.employee_status_changed', employee, { owner: req.companyOwnerId, actor: req.user._id, data: { status: employee.status, previousStatus } });
   await closeIfDone(journey, req.user);
   return null;
 }));
@@ -217,7 +216,7 @@ router.put('/probation/:employee', route(async (req) => {
     employee.set({ probationEndsOn: new Date(req.body.endsOn), confirmedOn: null });
   }
   await employee.save();
-  if (req.body.confirm === true) emitEvent('hr.probation.confirmed', { owner: req.companyOwnerId, actor: req.user._id, employee: employee._id, record: { kind: 'employee', id: employee._id, label: employee.employeeName }, data: {} });
+  if (req.body.confirm === true) employeeEvent('hr.probation.confirmed', employee, { owner: req.companyOwnerId, actor: req.user._id });
   return null;
 }));
 

@@ -18,13 +18,14 @@ const category = choice('category', 'Category', Policy.CATEGORIES);
 const RECRUITMENT = { group: 'Recruitment', recordLabel: 'Candidate', link: '/dashboard/hiring', about: 'none' };
 const REQUESTER = [{ key: 'requester', label: 'The person who asked' }];
 const INTERVIEWER = [{ key: 'interviewer', label: 'The interviewers' }];
-const JOINING = { group: 'Joining', recordLabel: null, link: '/hr?tab=onboarding' };
-// Managers and employees see their own steps on these pages.
+// Managers outside HR have their own page for steps, and read policies in the portal.
+const managersGo = (page) => ({ project_manager: page, bd_manager: page, accountant: page, admin: page });
+const JOINING = { group: 'Joining', recordLabel: null, link: '/hr?tab=onboarding', roleLinks: managersGo('/dashboard/steps') };
 const STEPS = { group: 'Joining and leaving steps', link: '/dashboard/steps', portalLink: '/portal?tab=overview' };
 const STEP_OWNER = [{ key: 'stepOwner', label: 'Whoever has the step' }];
 const AUDIENCE = [{ key: 'audience', label: 'Everyone the policy is for' }];
-const LEAVING = { group: 'Leaving', recordLabel: null, link: '/hr?tab=offboarding' };
-const POLICIES = { group: 'Policies', recordLabel: 'Policy', link: '/hr?tab=policies', portalLink: '/portal?tab=policies' };
+const LEAVING = { group: 'Leaving', recordLabel: null, link: '/hr?tab=offboarding', roleLinks: managersGo('/dashboard/steps') };
+const POLICIES = { group: 'Policies', recordLabel: 'Policy', link: '/hr?tab=policies', portalLink: '/portal?tab=policies', roleLinks: managersGo('/portal?tab=policies') };
 
 const person = (e) => ({ kind: 'employee', id: e._id, label: e.employeeName });
 const onDay = (day) => ({ $gte: new Date(`${day}T00:00:00.000Z`), $lt: new Date(`${day}T23:59:59.999Z`) });

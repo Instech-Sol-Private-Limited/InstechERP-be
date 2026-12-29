@@ -9,6 +9,7 @@ const { fail, finalSay, hrOnly, pick, route, runsHr, same } = require('../utils/
 const { startJourney } = require('../utils/hr/journeys');
 const { addMonths, isDateKey, todayKey } = require('../utils/calendar');
 const { emitEvent } = require('../utils/events');
+const { employeeEvent } = require('../utils/recordEvents');
 const { MANAGER_ROLES, hasFullAccess } = require('../utils/roles');
 const { canSeeSalaries } = require('../utils/salaryAccess');
 
@@ -341,7 +342,7 @@ router.post('/candidates/:id/hire', hrOnly, route(async (req) => {
   claimed.employee = employee._id;
   const journey = await startJourney({ owner: req.companyOwnerId, user: req.user, kind: 'onboarding', employee, date: joiningDate });
   if ((await Candidate.countDocuments({ opening: opening._id, stage: 'hired' })) >= opening.positions) await JobOpening.updateOne({ _id: opening._id }, { status: 'filled', closedAt: now });
-  emitEvent('people.employee_added', { owner: req.companyOwnerId, actor: req.user._id, employee: employee._id, record: { kind: 'employee', id: employee._id, label: employee.employeeName }, data: {} });
+  employeeEvent('people.employee_added', employee, { owner: req.companyOwnerId, actor: req.user._id });
   announceStage(req, { candidate: claimed, opening });
   emitEvent('hr.candidate.hired', eventFor(req, claimed, { position: opening.title, joiningDate }));
   return { employee: employee._id, journey: journey._id };
