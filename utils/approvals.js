@@ -10,6 +10,7 @@ const { MANAGER_ROLES, hasFullAccess } = require('./roles');
 const { shiftFor, workingDaysOf } = require('./shifts');
 const { recordPunches } = require('./punches');
 const { workingDays } = require('./calendar');
+const { requestEvent, waitingEvent } = require('./recordEvents');
 
 const MODELS = { leave: LeaveRequest, expense: ExpenseRequest };
 const same = (a, b) => !!a && !!b && String(a._id || a) === String(b._id || b);
@@ -120,7 +121,8 @@ async function decide({ kind, id, owner, user, decision, comment = '' }) {
   if (kind === 'leave') await adoptOldLeave(owner);
   const doc = await Model.findOne({ _id: id, owner }).lean();
   if (!doc) throw fail(404, 'Request not found.');
-  const employee = doc.employee && (await Employee.findOne({ _id: doc.employee, owner }).select('manager').lean());
+  const employee = doc.employee && (await Employee.findOne({ _id: doc.employee, owner }).select('employeeName manager').lean());
+  const about = { owner, actor: user._id, employee };
 
   const now = new Date();
   const mark = { status: decision, by: user._id, at: now, comment: comment.trim() };
@@ -131,6 +133,7 @@ async function decide({ kind, id, owner, user, decision, comment = '' }) {
       const updated = await Model.findOneAndUpdate({ _id: id, status: 'approved' }, { $set: { status: 'rejected', stage: null, ...review } }, { new: true });
       if (!updated) throw fail(409, 'Someone else has just changed this request. Refresh and look again.');
       await unmarkLeave(updated);
+      requestEvent(kind, 'rejected', updated, about);
       return updated;
     }
     // Someone without a say in it should not learn more than that.
@@ -172,6 +175,8 @@ async function decide({ kind, id, owner, user, decision, comment = '' }) {
       throw err;
     }
   }
+  if (updated.status === 'pending') waitingEvent(kind, updated, about);
+  else requestEvent(kind, updated.status, updated, about);
   return updated;
 }
 
