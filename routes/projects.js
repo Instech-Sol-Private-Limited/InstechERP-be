@@ -15,7 +15,9 @@ const Invoice = require('../models/Invoice');
 const ChangeRequest = require('../models/ChangeRequest');
 const Lead = require('../models/Lead');
 const PaymentStage = require('../models/PaymentStage');
+const ProjectNote = require('../models/ProjectNote');
 const ProjectPlan = require('../models/ProjectPlan');
+const { noteDeadline } = require('../utils/projects/timeline');
 const ProjectTask = require('../models/ProjectTask');
 const ProjectUpdate = require('../models/ProjectUpdate');
 const DEVELOPMENT = ['CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechSheet', 'TechNote'].map((name) => require(`../models/${name}`));
@@ -252,7 +254,7 @@ router.patch('/:id', canManage, async (req, res, next) => {
 
     // With tasks, progress is worked out from them.
     if (updates.completionPercent !== undefined && (await ProjectTask.exists({ project: req.params.id }))) delete updates.completionPercent;
-    const before = await Project.findOne({ _id: req.params.id, ...(await projectFilter(req)) }).select('status deliveryStage healthStatus projectManagers').lean();
+    const before = await Project.findOne({ _id: req.params.id, ...(await projectFilter(req)) }).select('status deliveryStage healthStatus projectManagers deadline').lean();
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id, ...(await projectFilter(req)) },
       updates,
@@ -260,6 +262,7 @@ router.patch('/:id', canManage, async (req, res, next) => {
     ).populate('projectManagers', 'name email role status');
 
     if (!project) return res.status(404).json({ success: false, message: 'Project not found.' });
+    if (updates.deadline !== undefined) await noteDeadline(req.companyOwnerId, before, project, req.user);
     await noteStage(req.companyOwnerId, before, project);
     projectChanged(before, project, { owner: req.companyOwnerId, actor: req.user._id });
     // A new project manager still has to look at what BD made.
@@ -287,7 +290,7 @@ router.delete('/:id', canManage, async (req, res, next) => {
       Invoice.deleteMany({ project: req.params.id }),
       ProjectAssignment.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
       TimeLog.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
-      ...[PaymentStage, ProjectPlan, ProjectTask, ProjectUpdate, ChangeRequest, ...DEVELOPMENT].map((model) => model.deleteMany({ project: req.params.id })),
+      ...[PaymentStage, ProjectNote, ProjectPlan, ProjectTask, ProjectUpdate, ChangeRequest, ...DEVELOPMENT].map((model) => model.deleteMany({ project: req.params.id })),
     ]);
     res.json({ success: true, message: 'Project, payments, assignments and time logs deleted.' });
   } catch (err) { next(err); }

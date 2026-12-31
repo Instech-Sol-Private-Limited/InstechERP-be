@@ -31,7 +31,7 @@ const expenseSchema = new mongoose.Schema(
     account: { type: mongoose.Schema.Types.ObjectId, ref: 'MoneyAccount', default: null },
     accountAmount: { type: Number, min: 0, default: null }, // only when the account has another currency
     // Written by the ERP itself, for example when a final settlement is paid. Such an expense changes only there.
-    origin: { type: String, enum: ['', 'staff_loan', 'settlement', 'tax_deposit'], default: '' },
+    origin: { type: String, enum: ['', 'staff_loan', 'settlement', 'tax_deposit', 'connects'], default: '' },
   },
   { timestamps: true }
 );

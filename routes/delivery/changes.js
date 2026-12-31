@@ -84,7 +84,11 @@ router.post('/:id/answer', route(async (req) => {
       const today = todayKey();
       // Only what is still ahead moves. A milestone that is already late stays late.
       plan.milestones.filter((m) => !m.doneOn && m.due >= today).forEach((m) => m.set({ due: addDays(m.due, updated.extraDays), planned: addDays(m.planned, updated.extraDays) }));
-      if (deadline) await Project.updateOne({ _id: project._id }, { deadline: new Date(addDays(deadline, updated.extraDays)) });
+      if (deadline) {
+        const to = addDays(deadline, updated.extraDays);
+        await Project.updateOne({ _id: project._id }, { deadline: new Date(to) });
+        plan.timeline.push({ day: today, by: req.user._id, reason: 'scope', what: 'deadline', text: updated.title, from: deadline, to });
+      }
     }
     await plan.save();
     await ProjectTask.create({ owner: req.companyOwnerId, project: project._id, title: updated.title, details: updated.details, kind: 'change', estimateHours: updated.hours || null, createdBy: req.user._id });

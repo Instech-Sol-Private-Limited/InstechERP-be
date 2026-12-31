@@ -4,6 +4,7 @@ const ProjectPlan = require('../../models/ProjectPlan');
 const ProjectTask = require('../../models/ProjectTask');
 const { addDays, todayKey } = require('../calendar');
 const { fail } = require('./access');
+const { ownDays } = require('./timeline');
 
 const FINISHED = ['delivered', 'support'];
 const SUPPORT_DAYS = 30;
@@ -37,8 +38,10 @@ async function noteStage(owner, before, project) {
   if (was === is) return;
   const today = todayKey();
   const deadline = keyOf(project.deadline);
-  await planFor(owner, project._id);
-  await ProjectPlan.updateOne({ project: project._id }, is ? { deliveredOn: today, deliveredLate: deadline ? today > deadline : null, supportUntil: addDays(today, SUPPORT_DAYS) } : { deliveredOn: null, deliveredLate: null, supportUntil: null, acceptedOn: null });
+  // Days the client caused moved the deadline. Days we took ourselves still count as late.
+  const plan = await planFor(owner, project._id);
+  const fair = deadline && addDays(deadline, -ownDays(plan));
+  await ProjectPlan.updateOne({ project: project._id }, is ? { deliveredOn: today, deliveredLate: deadline ? today > fair : null, supportUntil: addDays(today, SUPPORT_DAYS) } : { deliveredOn: null, deliveredLate: null, supportUntil: null, acceptedOn: null });
   if (is) {
     await Project.updateOne({ _id: project._id }, { completionPercent: 100 });
     // Loaded here, because the BD files need this one.

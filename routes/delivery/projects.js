@@ -3,6 +3,7 @@ const express = require('express');
 const ChangeRequest = require('../../models/ChangeRequest');
 const Project = require('../../models/Project');
 const ProjectAssignment = require('../../models/ProjectAssignment');
+const ProjectNote = require('../../models/ProjectNote');
 const ProjectPlan = require('../../models/ProjectPlan');
 const ProjectTask = require('../../models/ProjectTask');
 const ProjectUpdate = require('../../models/ProjectUpdate');
@@ -14,6 +15,8 @@ const { COUNTED } = require('../../utils/projects/metrics');
 const { PLANS, checklistFor, choices, datedPlan } = require('../../utils/projects/plans');
 const { FINISHED, checkReady, keyOf, noteStage, planFor, updateProgress } = require('../../utils/projects/progress');
 const { milestoneTracker } = require('../../utils/projects/milestones');
+const { closeNotes, sideOf, visibleNotes } = require('../../utils/projects/notes');
+const { changeTimeline, noteMilestone } = require('../../utils/projects/timeline');
 const { projectRows, slim } = require('../../utils/projects/rows');
 const { agreedPrice, askForReview, correctProject, createProject, gaps, makesProjects, reviewState, tellBd } = require('../../utils/projects/sheet');
 const { projectChanged } = require('../../utils/recordEvents');
@@ -33,7 +36,7 @@ const makersOnly = only(makesProjects, 'Only BD, an admin or the Operations Mana
 
 // BD writes the project sheet until the project manager accepts it. After that BD follows along, and only ticks what
 // the client has sent.
-const BD_WRITES = [/^\/[^/]+\/(sheet|review)$/, /^\/[^/]+\/brief$/, /^\/[^/]+\/plan\/(milestones|materials)(\/|$)/];
+const BD_WRITES = [/^\/[^/]+\/(sheet|review|timeline)$/, /^\/[^/]+\/brief$/, /^\/[^/]+\/plan\/(milestones|materials)(\/|$)/];
 router.use(protect, only(followsProjects, 'Only project managers and BD can open projects.'), (req, res, next) => {
   if (req.method === 'GET' || runsProjects(req.user) || (req.method === 'POST' && req.path === '/') || BD_WRITES.some((w) => w.test(req.path))) return next();
   return next(fail(403, 'Only the project manager can do this.'));
@@ -90,7 +93,7 @@ router.post('/', makersOnly, route(async (req) => {
 router.get('/:id', route(async (req) => {
   const project = await findProject(req);
   const plan = await planFor(req.companyOwnerId, project._id);
-  await plan.populate('review.sentBy review.acceptedBy review.notes.by agreedBy milestones.doneBy materials.doneBy checklist.doneBy', 'name');
+  await plan.populate('review.sentBy review.acceptedBy review.notes.by agreedBy timeline.by milestones.doneBy materials.doneBy checklist.doneBy', 'name');
   const [tasks, changes, updates, team, hours, others] = await Promise.all([
     ProjectTask.find({ project: project._id }).populate('assignee', 'employeeName designation').sort('due createdAt').lean(),
     ChangeRequest.find({ project: project._id }).populate('createdBy decidedBy answeredBy', 'name').sort('-createdAt').lean(),
@@ -119,6 +122,9 @@ router.get('/:id', route(async (req) => {
     today: todayKey(),
     project: { ...project, deadline: keyOf(project.deadline), startDate: keyOf(project.startDate) },
     plan,
+    openNotes: await ProjectNote.countDocuments({ $and: [await visibleNotes(req), { project: project._id, status: 'open' }] }),
+    // Who this person can write to about the project.
+    writes: { side: sideOf(req.user), aboveBd: sideOf(req.user) === 'bd_manager' && req.user.role !== 'bd_manager', projects: [{ _id: project._id, name: project.name, bd: !!project.bd && !same(project.bd, req.user), manager: project.projectManagers.length > 0 }], milestones: plan.milestones.filter((m) => !m.doneOn).map((m) => ({ _id: m._id, title: m.title })) },
     paymentWaits: paid, // which milestones the client pays for; never how much
     tasks: tasks.map((t) => ({ ...t, hours: loggedOn[t._id] || 0 })),
     changes: changes.map(({ price, currency, ...c }) => ({ ...c, ...(prices && { price, currency }), canDecide: c.status === 'waiting' && hasFullAccess(req.user) })),
@@ -183,6 +189,9 @@ router.post('/:id/review', route(async (req) => {
   await tellBd(owner, project, req.user, 'The handover is accepted', 'The work can start. You are told when a milestone is reached.');
   return null;
 }));
+
+// The deadline, a revision, or both. BD and the project manager can each do it, and the other one hears about it.
+router.post('/:id/timeline', route(async (req) => changeTimeline(req, await findProject(req)), 201));
 
 // Stage and health. The price, the deadline and the status stay with whoever manages the contract.
 router.patch('/:id', route(async (req) => {
@@ -301,6 +310,7 @@ router.patch('/:id/plan/:list/:item', route(async (req) => {
   const { list, project, plan, item, values } = await openList(req);
   if (list === 'milestones' && req.body.done !== undefined && !runsProjects(req.user)) throw fail(403, 'The project manager ticks a milestone when it is reached.');
   const { due, blocker } = item;
+  if (list === 'milestones' && values.due && values.due !== due && reviewState(plan) !== 'waiting' && reviewState(plan) !== 'question') noteMilestone(plan, item, values.due, req.user);
   item.set(values);
   // Until the brief is agreed the dates are still a draft.
   if (list === 'milestones' && values.due && !plan.agreedOn) item.planned = values.due;
@@ -309,6 +319,9 @@ router.patch('/:id/plan/:list/:item', route(async (req) => {
   if (finishing) item.set({ doneOn: todayKey(), doneBy: req.user._id });
   if (done === false) item.set({ doneOn: null, doneBy: null });
   await plan.save();
+  // What was asked for in a note is finished along with it.
+  if (finishing && list === 'materials') await closeNotes(req, { material: item._id });
+  if (list === 'milestones' && (finishing || (blocker && !item.blocker))) await closeNotes(req, { milestone: item._id, kind: 'blocker' });
   if (finishing && list === 'milestones') projectNews('milestone.done', project, req.companyOwnerId, req.user, 'plan', { milestone: item.title, due: item.due });
   if (list === 'milestones') {
     const tell = (title, message) => tellBd(req.companyOwnerId, project, req.user, title, message);

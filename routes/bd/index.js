@@ -22,11 +22,12 @@ const cents = (n) => Math.round(n * 100) / 100;
 
 // For the menu. Everybody signed in asks for it, so it answers with zeros instead of refusing.
 router.get('/count', route(async (req) => {
-  const [todo, confirm] = await Promise.all([
+  const [todo, connects, confirm] = await Promise.all([
     todoFor(req),
+    runsAccounts(req.user) ? BdMoney.countDocuments({ owner: req.companyOwnerId, kind: 'connects', status: 'sent' }) : 0,
     runsAccounts(req.user) ? Project.find(await projectsFor(req)).distinct('_id').then((ids) => stagesOf(req.companyOwnerId, ids)).then((s) => s.filter((x) => x.state === 'clearing').length) : 0,
   ]);
-  return { today: todo.items.length, confirm };
+  return { today: todo.items.length, confirm, connects };
 }));
 
 router.get('/today', bdOnly, route(async (req) => {
@@ -92,10 +93,10 @@ router.put('/targets', finalSay, route(async (req) => {
   return null;
 }));
 
-// ── Connects and withdrawals ────────────────────────────────────────────────
+// ── Withdrawals. Connects are in connects.js ─────────────────────────────────
 router.get('/money', managersOnly, route(async (req) => {
   const settings = await settingsFor(req.companyOwnerId);
-  return { today: todayKey(), profiles: settings.profiles, records: await BdMoney.find({ owner: req.companyOwnerId }).populate('by', 'name').sort('-day -createdAt').lean() };
+  return { today: todayKey(), profiles: settings.profiles, records: await BdMoney.find({ owner: req.companyOwnerId, kind: 'withdrawal' }).populate('by', 'name').sort('-day -createdAt').lean() };
 }));
 const readMoney = (req, record) => {
   const data = pick(req.body, ['profile', 'amount', 'fee', 'note']);
@@ -106,17 +107,17 @@ const readMoney = (req, record) => {
   return record.set(data);
 };
 router.post('/money', managersOnly, route(async (req) => {
-  await readMoney(req, new BdMoney({ owner: req.companyOwnerId, kind: req.body.kind, by: req.user._id })).save();
+  await readMoney(req, new BdMoney({ owner: req.companyOwnerId, kind: 'withdrawal', by: req.user._id })).save();
   return null;
 }, 201));
 router.patch('/money/:id', managersOnly, route(async (req) => {
-  const record = await BdMoney.findOne({ _id: req.params.id, owner: req.companyOwnerId });
+  const record = await BdMoney.findOne({ _id: req.params.id, owner: req.companyOwnerId, kind: 'withdrawal' });
   if (!record) throw fail(404, 'Record not found.');
   await readMoney(req, record).save();
   return null;
 }));
 router.delete('/money/:id', managersOnly, route(async (req) => {
-  if (!(await BdMoney.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId }))) throw fail(404, 'Record not found.');
+  if (!(await BdMoney.findOneAndDelete({ _id: req.params.id, owner: req.companyOwnerId, kind: 'withdrawal' }))) throw fail(404, 'Record not found.');
   return null;
 }));
 

@@ -11,6 +11,7 @@ const User = require('../../models/User');
 const { protect } = require('../../middleware/auth');
 const { fail, projectFilter, projectsOnly, route } = require('../../utils/projects/access');
 const { FIGURES, deliveryFigures } = require('../../utils/projects/metrics');
+const { notesToDo } = require('../../utils/projects/notes');
 const { projectRows, slim } = require('../../utils/projects/rows');
 const { projectsWaitingFor } = require('../../utils/projects/waiting');
 const { workload } = require('../../utils/projects/workload');
@@ -29,10 +30,11 @@ router.get('/overview', route(async (req) => {
   const all = await projectRows(await projectFilter(req));
   const rows = all.filter((p) => p.status === 'active');
   const ids = rows.map((p) => p._id);
-  const [logs, changes, waiting] = await Promise.all([
+  const [logs, changes, waiting, notes] = await Promise.all([
     TimeLog.find({ owner, project: { $in: all.map((p) => p._id) }, status: { $in: ['submitted', 'pending'] } }).select('employee loggedBy').lean(),
     ChangeRequest.find({ project: { $in: ids }, status: 'approved' }).select('project title').lean(),
     projectsWaitingFor(req.user, owner),
+    notesToDo(req, 'project_manager'),
   ]);
   const toApprove = logs.filter((l) => mayApprove(req.user, l)).length;
 
@@ -40,6 +42,7 @@ router.get('/overview', route(async (req) => {
   const push = (title, detail, href, { late = false, day = null, first = false } = {}) => items.push({ title, detail, href, late, day, first });
   const page = (p, view) => `/delivery?tab=projects&open=${p._id}&view=${view}`;
   waiting.forEach((w) => push(`Scope change: ${w.title}`, w.by ? `Asked by ${w.by}, waiting for your answer` : 'Waiting for your answer', w.href));
+  notes.forEach((n) => push(n.title, n.detail, n.href, n));
   for (const p of rows) {
     if (p.review === 'waiting') push(p.projectManagers.length ? `Review the handover: ${p.name}` : `Choose a project manager: ${p.name}`, `${p.clientName || 'New client'}, from ${p.bd?.name || 'an admin'}`, page(p, 'overview'), { late: p.plan.review.sentOn <= addDays(today, -2), day: p.plan.review.sentOn, first: true });
     if (p.late) push(`${p.name} is past its deadline`, `${p.completionPercent}% done`, page(p, 'tasks'), { late: true, day: p.deadline });

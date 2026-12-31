@@ -1,6 +1,7 @@
 // The Accounts department: its settings, its figures, and what needs attention.
 const express = require('express');
 const AccountsSetting = require('../../models/AccountsSetting');
+const BdMoney = require('../../models/BdMoney');
 const Expense = require('../../models/Expense');
 const Invoice = require('../../models/Invoice');
 const StaffLoan = require('../../models/StaffLoan');
@@ -128,11 +129,13 @@ router.get('/overview', route(async (req) => {
   loans.forEach((l) => push(`Pay out the ${l.kind} for ${l.employeeName}`, 'Approved', '/accounts?tab=loans'));
   if (loose.length) push(`${loose.length} ${loose.length === 1 ? 'record is' : 'records are'} not linked to a bank account`, 'Say which account the money went through', '/accounts?tab=bank&view=unlinked');
 
-  const [asks, questions, corrected] = await Promise.all([
+  const [asks, questions, corrected, connects] = await Promise.all([
     DeskRequest.find({ owner, desk: 'accounts', $or: [{ status: 'with_staff' }, { status: 'with_employee', dueDate: { $nin: ['', null], $lt: today } }] }).populate('employee', 'employeeName').lean(),
     PayrollRequest.find({ owner, status: 'pending', stage: 'accounts' }).populate('employee', 'employeeName').lean(),
     AttendanceCorrection.countDocuments({ owner, status: 'approved', 'pay.state': 'waiting' }),
+    BdMoney.find({ owner, kind: 'connects', status: 'sent' }).populate('by', 'name').sort('day').lean(),
   ]);
+  connects.forEach((c) => push(`Connects to log: ${c.profile}`, `$${c.amount}${c.card ? ` from ${c.card}` : ''}, bought by ${c.by?.name || 'BD'}`, '/accounts?tab=connects', c.day < addDays(today, -3), c.day));
   asks.filter((r) => r.employee).forEach((r) => push(`${r.employee.employeeName}: ${r.title}`, r.status === 'with_staff' ? 'Waiting for Accounts' : 'They have not answered yet', '/accounts?tab=asks', r.status === 'with_employee'));
   questions.filter((r) => r.employee).forEach((r) => push(`${r.employee.employeeName} asks about the ${monthName(r.month)} salary`, 'Check it and answer', '/dashboard/approvals'));
   if (corrected) push(`${corrected} corrected attendance ${corrected === 1 ? 'day' : 'days'} may change a salary that was already made`, 'Add the money to the next salary, or say nothing is owed', '/hr?tab=corrections');
