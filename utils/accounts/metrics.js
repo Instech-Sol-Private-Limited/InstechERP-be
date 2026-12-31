@@ -7,7 +7,7 @@ const TaxDate = require('../../models/TaxDate');
 const { convert } = require('../currency');
 const { addMonths, todayKey } = require('../calendar');
 const { balances } = require('./ledger');
-const { monthResult } = require('./closing');
+const { fullMonths } = require('./fullMonths');
 const { withPayments } = require('./invoices');
 const { lastDayOf } = require('./pay');
 
@@ -18,7 +18,7 @@ const FIGURES = [
   { key: 'salariesOnTime', label: 'Salaries paid on time', unit: '%', better: 'higher', target: 100, about: 'Months paid by the payday in Accounts settings' },
   { key: 'taxOnTime', label: 'Tax dates kept', unit: '%', better: 'higher', target: 100, about: 'Of the dates on the tax calendar that were done' },
   { key: 'closeDays', label: 'Time to close a month', unit: 'days', better: 'lower', about: 'From the last day of the month until it was closed' },
-  { key: 'margin', label: 'Profit margin', unit: '%', better: 'higher', about: 'What is left of the income after expenses and salaries' },
+  { key: 'margin', label: 'Profit margin', unit: '%', better: 'higher', about: 'What is left of the income after expenses and salaries, also those that are not paid yet' },
   { key: 'runway', label: 'Runway', unit: 'months', better: 'higher', about: 'How long the money in your accounts lasts at the spending of the last three full months' },
 ];
 
@@ -29,7 +29,7 @@ const previousMonths = (count) => Array.from({ length: count }, (_, i) => addMon
 
 // Months the cash lasts. Null without accounts or without spending.
 async function runway(owner) {
-  const [held, results] = await Promise.all([balances(owner), Promise.all(previousMonths(3).map((m) => monthResult(owner, m)))]);
+  const [held, results] = await Promise.all([balances(owner), fullMonths(owner, previousMonths(3))]);
   const spent = results.map((r) => r.expenses + r.payroll).filter(Boolean);
   if (!held.accounts.length || !spent.length) return null;
   return Math.max(0, Math.round((held.total / (spent.reduce((s, n) => s + n, 0) / spent.length)) * 10) / 10);
@@ -44,7 +44,7 @@ async function accountsFigures(owner, settings) {
     PayrollRun.find({ owner, status: 'paid', paidAt: { $gte: new Date(from) } }).select('month paidAt').lean(),
     MonthClose.find({ owner, status: 'closed', closedAt: { $gte: new Date(from) } }).select('month closedAt').lean(),
     TaxDate.find({ owner }).select('done due finished').lean(),
-    Promise.all(previousMonths(12).map((m) => monthResult(owner, m))),
+    fullMonths(owner, previousMonths(12)),
     balances(owner),
     runway(owner),
   ]);
