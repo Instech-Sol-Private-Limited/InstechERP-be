@@ -5,6 +5,7 @@ const AutomationRun = require('../models/AutomationRun');
 const Employee = require('../models/Employee');
 const User = require('../models/User');
 const catalog = require('../automation/catalog');
+const { GROUPS, installFlows } = require('../automation/flows');
 const { actions } = require('../automation/actions');
 const { OPERATORS, NO_VALUE } = require('../automation/conditions');
 const { cleanEvent, contextFor, inCompany } = require('../automation/context');
@@ -35,6 +36,7 @@ router.get('/catalog', async (req, res, next) => {
       data: {
         triggers: [...catalog.triggers.values()].map((t) => ({ key: t.key, kind: t.kind, group: t.group, label: t.label, about: t.about, fields: catalog.fieldsOf(t).map((f) => (known[f.key] ? { ...f, suggestions: known[f.key] } : f)), people: catalog.peopleOf(t) })),
         actions: await Promise.all([...actions.values()].map(async ({ key, label, hint, fields }) => ({ key, label, hint, fields: await Promise.all(fields.map(async (f) => (f.options ? { ...f, options: await optionsOf(f, owner) } : f))) }))),
+        flows: GROUPS.map(([name, about, rows]) => ({ name, about, rows: rows.map(([key, from, to]) => ({ key, from, to, description: catalog.templates.find((t) => t.key === key).description })) })),
         templates: catalog.templates.filter((t) => catalog.triggers.has(t.trigger.key)),
         operators: OPERATORS,
         noValue: NO_VALUE,
@@ -97,6 +99,7 @@ router.post('/preview', async (req, res, next) => {
 
 router.get('/', async (req, res, next) => {
   try {
+    await installFlows(req.companyOwnerId);
     const [rows, waiting] = await Promise.all([
       Automation.find({ owner: req.companyOwnerId }).sort('name').lean(),
       AutomationRun.aggregate([{ $match: { owner: req.companyOwnerId, status: 'waiting' } }, { $group: { _id: '$automation', count: { $sum: 1 } } }]),
@@ -159,6 +162,7 @@ router.patch('/:id/enabled', async (req, res, next) => {
 router.delete('/:id', async (req, res, next) => {
   try {
     const automation = await find(req);
+    if (automation.flow) throw fail(409, 'This one came with the ERP. Turn it off instead.');
     await automation.deleteOne();
     await stopRuns({ automation: automation._id, owner: req.companyOwnerId }, 'The automation was deleted');
     res.json({ success: true, message: 'Automation deleted.' });

@@ -1,11 +1,14 @@
 // Changes to what was agreed: the manager asks, Operations decides and sets the price, the client answers.
 const express = require('express');
 const ChangeRequest = require('../../models/ChangeRequest');
+const PaymentStage = require('../../models/PaymentStage');
 const Project = require('../../models/Project');
 const ProjectTask = require('../../models/ProjectTask');
 const { protect } = require('../../middleware/auth');
-const { fail, finalSay, findProject, noPasswords, pick, projectFilter, projectsOnly, route, seesPrices } = require('../../utils/projects/access');
-const { changeEvent } = require('../../utils/projects/events');
+const { fail, finalSay, findProject, noPasswords, pick, projectFilter, projectsOnly, route, same, seesPrices } = require('../../utils/projects/access');
+const { bdManagers } = require('../../utils/bd/access');
+const { tellUsers } = require('../../utils/notify');
+const { changeEvent, linkTo } = require('../../utils/projects/events');
 const { keyOf, planFor, updateProgress } = require('../../utils/projects/progress');
 const { addDays, todayKey } = require('../../utils/calendar');
 const { hasFullAccess } = require('../../utils/roles');
@@ -71,6 +74,13 @@ router.post('/:id/decide', finalSay, route(async (req) => {
   return null;
 }));
 
+// BD asks the client for the money, so an accepted price goes straight onto their list of payments.
+async function askPayment(req, change, project) {
+  if (!(change.price > 0)) return;
+  await PaymentStage.create({ owner: req.companyOwnerId, project: project._id, title: change.title, amount: change.price, currency: change.currency });
+  await tellUsers(req.companyOwnerId, [project.bd, ...(await bdManagers(req.companyOwnerId))].filter((p) => p && !same(p, req.user)), { title: `Extra work agreed: ${project.name}`, message: `${change.title}. A payment for it is added to the project. Ask for it when the work is done, or give it a date.`, link: linkTo(project, 'overview') });
+}
+
 // What the client said. A yes adds it to the scope, moves the dates and makes a task for it.
 router.post('/:id/answer', route(async (req) => {
   const { change, project } = await find(req);
@@ -93,6 +103,7 @@ router.post('/:id/answer', route(async (req) => {
     await plan.save();
     await ProjectTask.create({ owner: req.companyOwnerId, project: project._id, title: updated.title, details: updated.details, kind: 'change', estimateHours: updated.hours || null, createdBy: req.user._id });
     await updateProgress(project._id);
+    await askPayment(req, updated, project);
   }
   changeEvent(updated.status, updated, project, req.user);
   return null;

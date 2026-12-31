@@ -12,6 +12,7 @@ const { SALARY_ROLES } = require('../utils/salaryAccess');
 const { containsText } = require('../utils/query');
 const { isMonthKey } = require('../utils/calendar');
 const { prepareMonth } = require('../utils/accounts/pay');
+const { forReader, openPoints, remind } = require('../utils/accounts/readiness');
 const { claim, placeWaiting, release } = require('../utils/accounts/adjustments');
 const { isSignedOff, syncOpenPayrollRuns } = require('../utils/accounts/sheets');
 const { assertOpen } = require('../utils/accounts/periods');
@@ -75,6 +76,20 @@ router.post('/prepare', async (req, res, next) => {
     }
     await syncOpenPayrollRuns(req.companyOwnerId, month, req.user._id);
     res.status(201).json({ success: true, data: { added: chosen.length } });
+  } catch (err) { next(err); }
+});
+
+// What HR, the managers and Accounts still have to settle first.
+router.get('/open-points', async (req, res, next) => {
+  try {
+    if (!isMonthKey(req.query.month)) return res.status(400).json({ success: false, message: 'Choose a month.' });
+    res.json({ success: true, data: forReader(await openPoints(req.companyOwnerId, req.query.month)) });
+  } catch (err) { next(err); }
+});
+router.post('/open-points/remind', async (req, res, next) => {
+  try {
+    if (!isMonthKey(req.body.month)) return res.status(400).json({ success: false, message: 'Choose a month.' });
+    res.json({ success: true, data: await remind(req.companyOwnerId, req.body.month, req.user) });
   } catch (err) { next(err); }
 });
 

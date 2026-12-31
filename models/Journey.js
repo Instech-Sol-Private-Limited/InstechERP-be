@@ -19,6 +19,8 @@ const journeySchema = new mongoose.Schema(
         due: { type: String, required: true },
         doneAt: { type: Date, default: null },
         doneBy: user,
+        bySystem: { type: Boolean, default: false }, // ticked by itself (utils/hr/selfTicking.js)
+        byHand: { type: Boolean, default: false }, // somebody unticked it, so it is left alone
         note: { type: String, trim: true, maxlength: 500, default: '' },
       },
     ],

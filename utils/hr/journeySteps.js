@@ -12,6 +12,14 @@ const SETTLEMENT_STEPS = {
   pay: 'Pay the final settlement',
 };
 
+// These are ticked by themselves once the ERP sees that they are done (utils/hr/selfTicking.js).
+const SEEN_STEPS = {
+  setUp: 'Set their shift, manager and probation end date',
+  payroll: 'Add them to payroll',
+  policies: 'Read and confirm the company policies',
+  property: 'Return the laptop, access card and other company property',
+};
+
 const DEFAULT_STEPS = {
   // Days from the joining date.
   onboarding: [
@@ -24,11 +32,11 @@ const DEFAULT_STEPS = {
     step(-1, 'hr', 'Create the company email, and hand over the ERP sign-in details'),
     step(-1, 'manager', 'Ask for access to code, project tools and chat, only what the job needs'),
     step(0, 'hr', 'Welcome them, show the office and add them to the attendance device'),
-    step(0, 'hr', 'Set their shift, manager and probation end date'),
+    step(0, 'hr', SEEN_STEPS.setUp),
     step(0, 'manager', 'Introduce the team and go through the first week'),
     step(0, 'employee', 'Sign in, turn on two-step sign-in and check your details'),
-    step(1, 'accounts', 'Add them to payroll'),
-    step(3, 'employee', 'Read and confirm the company policies'),
+    step(1, 'accounts', SEEN_STEPS.payroll),
+    step(3, 'employee', SEEN_STEPS.policies),
     step(5, 'manager', 'Give a first small task and review it together'),
     step(7, 'manager', 'First week check-in'),
     step(30, 'manager', '30 day check-in: goals, feedback, help needed'),
@@ -48,7 +56,7 @@ const DEFAULT_STEPS = {
     step(-5, 'hr', 'Hold the exit interview'),
     step(-3, 'manager', 'Go through the handover and confirm it is complete'),
     step(-1, 'manager', 'Move ownership of repositories, servers, domains and client accounts'),
-    step(0, 'employee', 'Return the laptop, access card and other company property'),
+    step(0, 'employee', SEEN_STEPS.property),
     step(0, 'hr', 'Close email, chat, code, cloud and VPN access, and change shared passwords'),
     step(0, 'hr', 'Remove them from the attendance device'),
     step(0, 'hr', 'Get the clearance form signed by every department'),
@@ -59,4 +67,4 @@ const DEFAULT_STEPS = {
   ],
 };
 
-module.exports = { KINDS, ASSIGNEES, DEFAULT_STEPS, SETTLEMENT_STEPS };
+module.exports = { KINDS, ASSIGNEES, DEFAULT_STEPS, SEEN_STEPS, SETTLEMENT_STEPS };

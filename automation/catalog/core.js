@@ -10,6 +10,7 @@
 const Employee = require('../../models/Employee');
 const LeaveRequest = require('../../models/LeaveRequest');
 const Project = require('../../models/Project');
+const ProjectTask = require('../../models/ProjectTask');
 const Task = require('../../models/Task');
 const User = require('../../models/User');
 const { projectEvent } = require('../../utils/recordEvents');
@@ -83,6 +84,10 @@ const PROJECT = {
   ],
 };
 
+// BD follows the projects it won on the same page as the project managers.
+const BD = { key: 'bd', label: 'The BD who won the project', find: ({ event }) => Project.distinct('bd', { _id: event.record.id }) };
+const FOR_BD = { link: '/delivery?tab=projects', portalLink: '/delivery?tab=projects', roleLinks: { hr: '', project_manager: '/delivery?tab=projects', bd_manager: '/delivery?tab=projects' } };
+
 const companyMembers = (owner) => User.find({ $or: [{ _id: owner }, { companyOwner: owner }, { createdBy: owner }] }).distinct('_id');
 
 const triggers = [
@@ -114,7 +119,19 @@ const triggers = [
   },
 
   { ...LEAVE, key: 'leave.requested', label: 'Leave is requested' },
-  { ...LEAVE, key: 'leave.approved', label: 'Leave is finally approved' },
+  {
+    ...LEAVE,
+    key: 'leave.approved',
+    label: 'Leave is finally approved',
+    people: [{
+      key: 'taskManagers',
+      label: 'Project managers whose tasks are due in those days',
+      async find({ owner, event }) {
+        const projects = await ProjectTask.distinct('project', { owner, assignee: event.employee, status: { $in: ['todo', 'in_progress'] }, due: { $gte: event.data.startDate, $lte: event.data.endDate } });
+        return Project.distinct('projectManagers', { _id: { $in: projects }, status: 'active' });
+      },
+    }],
+  },
   { ...LEAVE, key: 'leave.rejected', label: 'Leave is rejected or withdrawn' },
   {
     ...LEAVE,
@@ -159,7 +176,7 @@ const triggers = [
   { ...PROJECT, key: 'projects.created', label: 'A project is added' },
   { ...PROJECT, key: 'projects.status_changed', label: "A project's status changes" },
   { ...PROJECT, key: 'projects.stage_changed', label: 'A project reaches another delivery stage' },
-  { ...PROJECT, key: 'projects.health_changed', label: "A project's health changes" },
+  { ...PROJECT, key: 'projects.health_changed', label: "A project's health changes", ...FOR_BD, people: [...PROJECT.people, BD] },
   {
     ...PROJECT,
     key: 'projects.deadline',

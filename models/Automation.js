@@ -6,6 +6,7 @@ const automationSchema = new mongoose.Schema(
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     name: { type: String, required: [true, 'Give the automation a name'], trim: true, maxlength: 80 },
     enabled: { type: Boolean, default: false },
+    flow: { type: String }, // one that came with the ERP (automation/flows.js)
     trigger: {
       key: { type: String, required: true },
       config: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
@@ -24,5 +25,6 @@ const automationSchema = new mongoose.Schema(
 );
 
 automationSchema.index({ owner: 1, 'trigger.key': 1, enabled: 1 });
+automationSchema.index({ owner: 1, flow: 1 }, { unique: true, partialFilterExpression: { flow: { $type: 'string' } } });
 
 module.exports = mongoose.model('Automation', automationSchema);

@@ -33,6 +33,7 @@ const onDay = (day) => ({ $gte: new Date(`${day}T00:00:00.000Z`), $lt: new Date(
 module.exports = {
   triggers: [
     { key: 'hr.opening.requested', label: 'Someone asks for a new position', fields: [text('department', 'Department')], people: REQUESTER, ...RECRUITMENT, recordLabel: 'Position' },
+    { key: 'hr.opening.passed', label: 'A position needs the final approval', fields: [text('department', 'Department')], people: REQUESTER, ...RECRUITMENT, recordLabel: 'Position' },
     { key: 'hr.opening.approved', label: 'A position is opened', fields: [text('department', 'Department')], people: REQUESTER, ...RECRUITMENT, recordLabel: 'Position' },
     { key: 'hr.candidate.added', label: 'A candidate is added', fields: [position, choice('source', 'Source', Candidate.SOURCES)], ...RECRUITMENT },
     { key: 'hr.candidate.stage_changed', label: 'A candidate moves to a new stage', fields: [choice('stage', 'Stage', STAGES), position], ...RECRUITMENT },

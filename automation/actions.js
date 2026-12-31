@@ -59,7 +59,11 @@ const actions = [
       { key: 'message', label: 'Message', type: 'textarea', max: 1000 },
     ],
     async run(ctx, config) {
-      const { users, missing } = await ctx.peopleFor(config.to);
+      const { users: all, missing } = await ctx.peopleFor(config.to);
+      // Nobody needs to hear what they just did themselves, unless they were chosen on purpose.
+      const actor = ctx.event.actor;
+      const users = config.to.includes('actor') || config.to.includes(`user:${actor}`) ? all : all.filter((u) => String(u._id) !== actor);
+      if (!users.length && all.length) return { status: 'skipped', message: 'Only for whoever did it, so nothing was sent' };
       if (!users.length) return { status: 'skipped', message: `Nobody to send it to${missing.length ? `. The ERP could not find ${missing.join(' or ')}` : ''}` };
       await tell(ctx.owner, users, { title: ctx.fill(config.title, 200), message: ctx.fill(config.message), links: linksOf(ctx.trigger, ctx.event.record) });
       return { status: 'done', message: `Sent to ${names(users)}` };

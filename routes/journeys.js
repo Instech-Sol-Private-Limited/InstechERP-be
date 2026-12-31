@@ -7,9 +7,11 @@ const JourneyTemplate = require('../models/JourneyTemplate');
 const Settlement = require('../models/Settlement');
 const User = require('../models/User');
 const { protect } = require('../middleware/auth');
-const { fail, hrOnly, pick, route, runsHr } = require('../utils/hr/access');
+const { fail, hrOnly, pick, route, runsHr, same } = require('../utils/hr/access');
 const { DEFAULT_STEPS, KINDS } = require('../utils/hr/journeySteps');
 const { canTick, closeIfDone, describe, ownsStep, startJourney, stepsOf } = require('../utils/hr/journeys');
+const { handOver, openWork } = require('../utils/hr/openWork');
+const { tickSeen } = require('../utils/hr/selfTicking');
 const { openLogin } = require('../utils/hr/logins');
 const { addDays, isDateKey, todayKey } = require('../utils/calendar');
 const { emitEvent } = require('../utils/events');
@@ -24,11 +26,12 @@ const withPerson = (query) => query.populate({ path: 'employee', select: PERSON,
 
 // ── Steps for whoever is signed in ──────────────────────────────────────────
 router.get('/mine', route(async (req) => {
+  await tickSeen(req.companyOwnerId);
   const journeys = await withPerson(Journey.find({ owner: req.companyOwnerId, status: 'active' })).lean();
   return journeys
     .filter((j) => j.employee)
-    .map((j) => ({ _id: j._id, kind: j.kind, date: j.date, employee: { _id: j.employee._id, employeeName: j.employee.employeeName, designation: j.employee.designation }, steps: j.steps.filter((s) => ownsStep(req.user, s, j.employee)) }))
-    .filter((j) => j.steps.length);
+    .map((j) => ({ _id: j._id, kind: j.kind, handsOver: j.kind === 'offboarding' && same(j.employee.manager, req.user), date: j.date, employee: { _id: j.employee._id, employeeName: j.employee.employeeName, designation: j.employee.designation }, steps: j.steps.filter((s) => ownsStep(req.user, s, j.employee)) }))
+    .filter((j) => j.steps.length || j.handsOver);
 }));
 
 router.patch('/:id/steps/:step', route(async (req) => {
@@ -41,7 +44,7 @@ router.patch('/:id/steps/:step', route(async (req) => {
   const changes = {};
   if (req.body.done !== undefined && !!req.body.done !== !!step.doneAt) {
     if (!canTick(req.user, step, employee)) throw fail(403, `Only ${step.assignee === 'accounts' ? 'Accounts' : 'the Operations Manager'} can answer for this step.`);
-    Object.assign(changes, req.body.done ? { 'steps.$.doneAt': new Date(), 'steps.$.doneBy': req.user._id } : { 'steps.$.doneAt': null, 'steps.$.doneBy': null });
+    Object.assign(changes, req.body.done ? { 'steps.$.doneAt': new Date(), 'steps.$.doneBy': req.user._id, 'steps.$.bySystem': false } : { 'steps.$.doneAt': null, 'steps.$.doneBy': null, 'steps.$.bySystem': false, 'steps.$.byHand': true });
   }
   if (req.body.note !== undefined) changes['steps.$.note'] = String(req.body.note).trim().slice(0, 500);
   if (runsHr(req.user)) {
@@ -64,11 +67,33 @@ router.patch('/:id/steps/:step', route(async (req) => {
   return null;
 }));
 
+// ── What a leaver still has to hand over ───────────────────────────────────
+// Their manager decides who gets it. The people with full access can too, and HR for somebody without a manager.
+// Otherwise HR only sees how much is still open.
+const findLeaver = async (req) => {
+  const journey = await Journey.findOne({ _id: req.params.id, owner: req.companyOwnerId, kind: 'offboarding' }).select('employee status').lean();
+  const employee = journey && (await Employee.findById(journey.employee).select('employeeName manager').lean());
+  if (!employee || !(runsHr(req.user) || same(employee.manager, req.user))) throw fail(404, 'List not found.');
+  return { employee, status: journey.status, decides: !employee.manager || same(employee.manager, req.user) || hasFullAccess(req.user) };
+};
+router.get('/:id/work', route(async (req) => {
+  const { employee, decides } = await findLeaver(req);
+  const { kinds } = await openWork(req.companyOwnerId, employee);
+  return { decides, kinds: decides ? kinds.map((k) => ({ ...k, count: k.rows.length })) : kinds.map(({ key, label, rows }) => ({ key, label, count: rows.length })) };
+}));
+router.post('/:id/work', route(async (req) => {
+  const { employee, status, decides } = await findLeaver(req);
+  if (!decides) throw fail(403, 'Their manager decides who gets the work.');
+  if (status === 'cancelled') throw fail(409, 'They are staying, so their work stays with them.');
+  return handOver({ owner: req.companyOwnerId, employee, to: req.body, user: req.user });
+}));
+
 // ── HR ──────────────────────────────────────────────────────────────────────
 router.use(hrOnly);
 
 router.get('/', route(async (req) => {
   const kind = KINDS.includes(req.query.kind) ? req.query.kind : 'onboarding';
+  await tickSeen(req.companyOwnerId);
   const journeys = await withPerson(Journey.find({ owner: req.companyOwnerId, kind })).sort('-date').limit(300).lean();
   const assets = await EmployeeAsset.find({ owner: req.companyOwnerId, employee: { $in: journeys.map((j) => j.employee?._id).filter(Boolean) } }).sort('givenOn').lean();
   const settlements = kind === 'offboarding' ? await Settlement.find({ owner: req.companyOwnerId, journey: { $in: journeys.map((j) => j._id) } }).select('journey status net paidOn').lean() : [];
