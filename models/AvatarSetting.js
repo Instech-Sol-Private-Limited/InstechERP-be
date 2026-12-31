@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const rules = { weights: [[Number]], cut: [Number], points: { type: mongoose.Schema.Types.Mixed, default: null }, teamGoal: Number };
 
-const soldierSettingSchema = new mongoose.Schema(
+const avatarSettingSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
     mode: { type: String, enum: ['all', 'some', 'off'], default: 'all' },
@@ -16,4 +16,5 @@ const soldierSettingSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-module.exports = mongoose.model('SoldierSetting', soldierSettingSchema);
+// The collection keeps its first name, so nothing has to be moved.
+module.exports = mongoose.model('AvatarSetting', avatarSettingSchema, 'soldiersettings');
