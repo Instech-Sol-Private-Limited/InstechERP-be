@@ -72,6 +72,7 @@ app.use('/api/bd/payments', require('./routes/bd/payments'));
 app.use('/api/bd', require('./routes/bd'));
 app.use('/api/requests', require('./routes/requests'));
 app.use('/api/corrections', require('./routes/corrections'));
+app.use('/api/account', require('./routes/account'));
 app.use('/api/portal', require('./routes/portal'));
 app.use('/api/approvals', require('./routes/approvals'));
 app.use('/api/expense-requests', require('./routes/expenseRequests'));

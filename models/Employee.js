@@ -7,6 +7,11 @@ const employeeSchema = new mongoose.Schema(
     contactNumber: { type: String, trim: true, default: '' },
     email: { type: String, trim: true, lowercase: true, default: '' },
     cnic: { type: String, trim: true, default: '' },
+    // The person keeps these up to date under My account.
+    address: { type: String, trim: true, maxlength: 300, default: '' },
+    birthday: { type: String, default: '' }, // YYYY-MM-DD
+    emergencyName: { type: String, trim: true, maxlength: 90, default: '' },
+    emergencyPhone: { type: String, trim: true, maxlength: 40, default: '' },
     designation: { type: String, trim: true, default: '' }, // the name; kept the same as the record below
     // Decides their role and access. Empty for people added before the list of designations.
     designationRef: { type: mongoose.Schema.Types.ObjectId, ref: 'Designation', default: null },

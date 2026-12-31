@@ -8,6 +8,7 @@ const Attendance = require('../models/Attendance');
 const AttendanceCorrection = require('../models/AttendanceCorrection');
 const DeskRequest = require('../models/DeskRequest');
 const PayAdjustment = require('../models/PayAdjustment');
+const Picture = require('../models/Picture');
 const PayrollRequest = require('../models/PayrollRequest');
 const LeaveRequest = require('../models/LeaveRequest');
 const PerformanceReview = require('../models/PerformanceReview');
@@ -36,6 +37,8 @@ const SAFE_SORT = /^-?(employeeName|designation|department|status|createdAt)$/;
 const hideSalary = (user, employee) => {
   const row = employee.toObject ? employee.toObject() : { ...employee };
   if (!canSeeSalaries(user)) delete row.basicSalary;
+  // Where somebody lives and whom to call is for the people who run HR.
+  if (user.role === 'accountant') ['address', 'birthday', 'emergencyName', 'emergencyPhone'].forEach((k) => delete row[k]);
   return row;
 };
 const dropSalaryInput = (req, res, next) => {
@@ -141,7 +144,7 @@ router.post('/', canManage, dropSalaryInput, checkShift, checkManager, checkDevi
 
 router.patch('/:id', canManage, dropSalaryInput, checkShift, checkManager, checkDeviceUser, checkDesignation, async (req, res, next) => {
   try {
-    const allowed = ['employeeName','contactNumber','email','cnic','designation','designationRef','department','supervisor','manager','workLocation','dateOfJoining','deviceUserId','worksRemotely','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes','employmentType'];
+    const allowed = ['employeeName','contactNumber','email','cnic','designation','designationRef','department','supervisor','manager','workLocation','dateOfJoining','deviceUserId','worksRemotely','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes','employmentType','address','birthday','emergencyName','emergencyPhone'];
     const updates = {};
     allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
     const before = await Employee.findOne({ _id: req.params.id, owner: req.companyOwnerId }).select('deviceUserId status dateOfJoining').lean();
@@ -212,6 +215,7 @@ router.delete('/:id', canManage, async (req, res, next) => {
     await Promise.all([
       User.deleteMany({ _id: { $in: logins } }),
       forgetPeople(logins),
+      Picture.deleteMany({ user: { $in: logins } }),
       User.updateMany({ employee: employee._id }, { employee: null }), // a staff login stays
       PerformanceReview.deleteMany({ employee: employee._id }),
       Attendance.deleteMany({ employee: employee._id }),
