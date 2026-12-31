@@ -27,6 +27,7 @@ app.use('/api/bd/connects', require('./routes/bd/connects'));
 // The old name still answers, for pages that were open during the update.
 app.use(['/api/avatars', '/api/soldiers'], require('./routes/avatars'));
 app.use('/api/documents', require('./routes/documents'));
+app.use('/api/my-documents', require('./routes/myDocuments'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

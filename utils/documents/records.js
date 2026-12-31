@@ -178,6 +178,8 @@ function fieldsFor(user, about) {
     ...COMMON.map(([key, label]) => ({ key, label, block: false, pay: false })),
   ];
 }
+// What clients pay, and how to reach them.
+const PRICE_KEYS = new Set(Object.entries(KINDS).flatMap(([about, k]) => k.fields.filter(([, , o]) => o?.can === seesPrices).map(([key]) => `${about}.${key}`)));
 const PAY_KEYS = new Set(Object.entries(KINDS).flatMap(([about, k]) => k.fields.filter(([, , o]) => o?.pay).map(([key]) => `${about}.${key}`)));
 const LABELS = Object.fromEntries([...Object.entries(KINDS).flatMap(([about, k]) => k.fields.map(([key, label]) => [`${about}.${key}`, label])), ...COMMON]);
 
@@ -215,4 +217,4 @@ function fillContent(content, { values, blocks }) {
   return walk(content)[0];
 }
 
-module.exports = { KINDS, LABELS, PAY_KEYS, fieldsFor, fillContent, kindsFor, mayUse, valuesFor };
+module.exports = { KINDS, LABELS, PAY_KEYS, PRICE_KEYS, fieldsFor, fillContent, kindsFor, mayUse, valuesFor };

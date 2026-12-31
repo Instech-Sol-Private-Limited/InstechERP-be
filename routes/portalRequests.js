@@ -6,6 +6,7 @@ const DeskRequest = require('../models/DeskRequest');
 const Employee = require('../models/Employee');
 const ExpenseRequest = require('../models/ExpenseRequest');
 const LeaveRequest = require('../models/LeaveRequest');
+const OfficeDocument = require('../models/OfficeDocument');
 const PayAdjustment = require('../models/PayAdjustment');
 const Payroll = require('../models/Payroll');
 const PayrollRequest = require('../models/PayrollRequest');
@@ -20,6 +21,12 @@ const { readLink } = require('../utils/links');
 const { requestEvent, waitingEvent } = require('../utils/recordEvents');
 
 const router = express.Router();
+// Files they uploaded just before (routes/myDocuments.js), as part of a message.
+async function readFiles(req) {
+  const ids = [].concat(req.body.files || []).map(String).filter((id) => /^[a-f\d]{24}$/i.test(id)).slice(0, 20);
+  if (!ids.length) return [];
+  return (await OfficeDocument.find({ _id: { $in: ids }, owner: req.companyOwnerId, record: req.user.employee, fromEmployee: true }).select('name').lean()).map((d) => ({ document: d._id, name: d.name }));
+}
 const mine = (req) => ({ owner: req.companyOwnerId, employee: req.user.employee });
 
 const PAY_FIELDS = 'employee employeeName role department month currency workingDays presentDays paidLeaves unpaidLeaves absentDays lateDays baseSalary allowance bonus overtime arrears deductions advance loanDeduction tax eobi recovery eobiEmployer grossSalary netSalary status paidDate';
@@ -105,8 +112,8 @@ router.post('/requests/desk', route(async (req) => {
   const { desk, topic, title } = req.body;
   if (!DeskRequest.DESKS.includes(desk)) throw fail(400, 'Choose who you want to ask.');
   if (!DeskRequest.EMPLOYEE_TOPICS[desk].includes(topic)) throw fail(400, 'Choose what it is about.');
-  const message = readMessage(req.body, false);
-  const request = await DeskRequest.create({ ...mine(req), desk, topic, title, askedBy: 'employee', status: 'with_staff', createdBy: req.user._id, messages: message.text || message.link ? [{ ...message, by: req.user._id, side: 'employee' }] : [] });
+  const message = readMessage(req.body, false, await readFiles(req));
+  const request = await DeskRequest.create({ ...mine(req), desk, topic, title, askedBy: 'employee', status: 'with_staff', createdBy: req.user._id, messages: message.text || message.link || message.files.length ? [{ ...message, by: req.user._id, side: 'employee' }] : [] });
   const employee = await me(req);
   deskEvent('received', request, req.user, employee);
   await tellDesk(req.companyOwnerId, desk, { title: `${employee.employeeName} asks: ${request.title}`, link: DESK_PAGE[desk] });
@@ -115,7 +122,7 @@ router.post('/requests/desk', route(async (req) => {
 
 router.post('/requests/desk/:id/reply', route(async (req) => {
   // They can also add something while it is with HR or Accounts.
-  const request = await moveOn({ _id: req.params.id, ...mine(req) }, ['with_employee', 'with_staff'], { user: req.user, side: 'employee', message: readMessage(req.body), status: 'with_staff' });
+  const request = await moveOn({ _id: req.params.id, ...mine(req) }, ['with_employee', 'with_staff'], { user: req.user, side: 'employee', message: readMessage(req.body, true, await readFiles(req)), status: 'with_staff' });
   const employee = await me(req);
   deskEvent('answered', request, req.user, employee);
   await tellDesk(req.companyOwnerId, request.desk, { title: `${employee.employeeName} answered: ${request.title}`, link: DESK_PAGE[request.desk] });

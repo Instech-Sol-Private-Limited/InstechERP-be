@@ -9,11 +9,12 @@ const DESK_NAME = { hr: 'HR', accounts: 'Accounts' };
 const DESK_PAGE = { hr: '/hr?tab=asks', accounts: '/accounts?tab=asks' };
 const OPEN = ['with_employee', 'with_staff'];
 
-const readMessage = (body, required = true) => {
+// `files` are documents that were checked before: [{ document, name }].
+const readMessage = (body, required = true, files = []) => {
   const text = String(body.text || '').trim();
   const link = readLink(body.link);
-  if (required && !text && !link) throw fail(400, 'Write an answer or add a link.');
-  return { text, link };
+  if (required && !text && !link && !files.length) throw fail(400, 'Write an answer or add a file.');
+  return { text, link, files };
 };
 
 const deskEvent = (what, request, actor, employee) =>
@@ -24,7 +25,7 @@ async function moveOn(filter, from, { user, side, message, status }) {
   const closed = !OPEN.includes(status);
   const request = await DeskRequest.findOneAndUpdate(
     { ...filter, status: { $in: from } },
-    { $set: { status, ...(closed && { closedBy: user._id, closedAt: new Date() }) }, ...(message && (message.text || message.link) && { $push: { messages: { ...message, by: user._id, side, at: new Date() } } }) },
+    { $set: { status, ...(closed && { closedBy: user._id, closedAt: new Date() }) }, ...(message && (message.text || message.link || message.files?.length) && { $push: { messages: { ...message, by: user._id, side, at: new Date() } } }) },
     { new: true, runValidators: true }
   );
   if (!request) throw (await DeskRequest.exists(filter)) ? fail(409, 'This request has just changed. Refresh and look again.') : fail(404, 'Request not found.');

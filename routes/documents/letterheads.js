@@ -1,7 +1,9 @@
-// The company's own paper. Admins and HR upload it; everybody who writes documents uses it.
+// The company's own paper. Only HR, admins, the Operations Manager and the Super Admin upload it and write on it.
+// Others see it on a final document that they can open, and nowhere else.
 const express = require('express');
 const Letterhead = require('../../models/Letterhead');
-const { fail, managesPaper, pick, route } = require('../../utils/documents/access');
+const OfficeDocument = require('../../models/OfficeDocument');
+const { documentsFor, fail, managesPaper, pick, route } = require('../../utils/documents/access');
 
 const router = express.Router();
 const keepersOnly = (req, res, next) => (managesPaper(req.user) ? next() : next(fail(403, 'Only admins and HR can change the letterhead.')));
@@ -12,12 +14,13 @@ const PICTURE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
 router.get('/', route(async (req) => ({
   canUpload: managesPaper(req.user),
-  letterheads: await Letterhead.find({ owner: req.companyOwnerId, archived: false }).populate('uploadedBy', 'name').sort('-isDefault -createdAt').lean(),
+  letterheads: managesPaper(req.user) ? await Letterhead.find({ owner: req.companyOwnerId, archived: false }).populate('uploadedBy', 'name').sort('-isDefault -createdAt').lean() : [],
 })));
 
 const find = async (req, fields = '') => {
   const paper = await Letterhead.findOne({ _id: req.params.id, owner: req.companyOwnerId }).select(fields);
   if (!paper) throw fail(404, 'Letterhead not found.');
+  if (!managesPaper(req.user) && !(await OfficeDocument.exists({ ...(await documentsFor(req)), status: 'final', letterhead: String(paper._id) }))) throw fail(403, 'The letterhead is for HR, admins and the Operations Manager.');
   return paper;
 };
 

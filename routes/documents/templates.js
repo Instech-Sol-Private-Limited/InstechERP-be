@@ -35,7 +35,7 @@ async function read(req, template) {
   template.set(pick(req.body, ['name', 'note', 'area', 'about']));
   mayChange(req, template.area);
   if (!mayUse(req.user, template.about)) throw fail(403, 'Choose something you can open yourself to fill this template with.');
-  if (req.body.letterhead !== undefined) template.letterhead = await readPaper(req, req.body.letterhead);
+  if (req.body.letterhead !== undefined) template.letterhead = await readPaper(req, req.body.letterhead, template.letterhead);
   template.content = req.body.content === undefined ? template.content || doc(p()) : readContent(req.body.content);
   const keys = [...keysIn(template.content)];
   const known = new Set(fieldsFor(req.user, template.about).map((f) => f.key));
