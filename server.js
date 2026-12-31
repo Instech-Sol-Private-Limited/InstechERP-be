@@ -24,7 +24,8 @@ app.use('/api/device-events', require('./routes/deviceEvents'));
 app.use('/api/mail', require('./routes/mail'));
 app.use('/api/bd/import', require('./routes/bd/import'));
 app.use('/api/bd/connects', require('./routes/bd/connects'));
-app.use('/api/soldiers', require('./routes/soldiers'));
+// The old name still answers, for pages that were open during the update.
+app.use(['/api/avatars', '/api/soldiers'], require('./routes/avatars'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

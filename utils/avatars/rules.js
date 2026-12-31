@@ -1,5 +1,5 @@
 // Three separate things. The RANK follows the job, the SUIT follows this month's points, the LEVEL counts everything ever earned.
-const RANKS = ['Recruit', 'Guard', 'Knight', 'Commander', 'High command'];
+const RANKS = ['Explorer', 'Builder', 'Expert', 'Leader', 'Visionary'];
 const SUITS = ['Standard', 'Rare', 'Epic', 'Legendary', 'Mythic'];
 // What the points are made of. The most each part gives in a month depends on the rank, and always adds up to 100.
 const PARTS = ['Productivity', 'Quality', 'Skills learned', 'Team contribution', 'Attendance'];
@@ -35,7 +35,38 @@ function rankOf({ role, employee }) {
   return 1;
 }
 
+// The CRAFT follows the designation: it decides which work tool the avatar carries. The first match counts.
+const CRAFTS = [
+  ['launch', /founder|\bceo\b|chief executive/],
+  ['command', /operations|\bcoo\b|\bdirector\b/],
+  ['test', /\bqa\b|\btest(er|ing)?\b|quality/],
+  ['shop', /shopify|e-?commerce|store/],
+  ['words', /writer|copywrit|proposal/],
+  ['site', /wordpress|\bcms\b|webflow|\bwix\b|content/],
+  ['mobile', /mobile|android|\bios\b|flutter|react native/],
+  ['ai', /\bai\b|machine learning|\bml\b|data scien/],
+  ['cloud', /devops|cloud|system admin|network/],
+  ['front', /front-?\s?end/],
+  ['server', /back-?\s?end|database/],
+  ['art', /graphic|illustrat|video|motion|animat/],
+  ['design', /design|\bu[ix]\b/],
+  ['search', /\bseo\b|lead gen|marketing|research/],
+  ['chart', /analyst|analytics/],
+  ['plan', /project|scrum|product (manager|owner)|delivery/],
+  ['deal', /\bbd\b|business dev|sales|client/],
+  ['people', /\bhr\b|human res|recruit|talent|people/],
+  ['money', /account|financ|payroll|book-?keep|\bcfo\b/],
+  ['office', /office|admin|support|assistant|reception|driver|guard|kitchen|clean/],
+  ['code', /develop|engineer|program|software|\btech|full-?\s?stack|\bcto\b|\bintern/],
+];
+const BY_ROLE = { superadmin: 'launch', operations_manager: 'command', project_manager: 'plan', bd_manager: 'deal', bd: 'deal', hr: 'people', accountant: 'money', admin: 'office', developer: 'code' };
+const craftOf = ({ role, job, department }) => {
+  const match = (text) => CRAFTS.find(([, words]) => words.test(String(text || '').toLowerCase()))?.[0];
+  // Somebody in Operations is not yet its manager.
+  return match(job) || BY_ROLE[role] || (match(department) || 'office').replace('command', 'office');
+};
+
 const suitFor = (total, cut) => cut.filter((c) => total >= c).length;
 const levelFor = (points) => 1 + Math.floor(points / LEVEL);
 
-module.exports = { RANKS, SUITS, PARTS, ATTENDANCE, WEIGHTS, CUT, TEAM_GOAL, PER_MONTH, RULES, POINTS, questFor, rankOf, suitFor, levelFor };
+module.exports = { RANKS, SUITS, PARTS, ATTENDANCE, WEIGHTS, CUT, TEAM_GOAL, PER_MONTH, RULES, POINTS, questFor, rankOf, craftOf, suitFor, levelFor };

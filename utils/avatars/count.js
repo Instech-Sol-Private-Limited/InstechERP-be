@@ -1,13 +1,13 @@
 // Who takes part, and what everybody earned.
 const Employee = require('../../models/Employee');
-const SoldierMonth = require('../../models/SoldierMonth');
-const SoldierSetting = require('../../models/SoldierSetting');
-const Soldier = require('../../models/Soldier');
+const AvatarMonth = require('../../models/AvatarMonth');
+const AvatarSetting = require('../../models/AvatarSetting');
+const Avatar = require('../../models/Avatar');
 const User = require('../../models/User');
 const { addDays, addMonths, todayKey } = require('../calendar');
 const { hasFullAccess } = require('../roles');
 const { addGoals, attendanceOf, lastDayOf, mondayOf, workBetween } = require('./events');
-const { ATTENDANCE, CUT, PER_MONTH, POINTS, RULES, TEAM_GOAL, WEIGHTS, levelFor, rankOf, suitFor } = require('./rules');
+const { ATTENDANCE, CUT, PER_MONTH, POINTS, RULES, TEAM_GOAL, WEIGHTS, craftOf, levelFor, rankOf, suitFor } = require('./rules');
 
 const monthOf = (day) => day.slice(0, 7);
 const nextMonth = (month) => monthOf(addMonths(`${month}-01`, 1));
@@ -20,16 +20,16 @@ const rulesIn = (doc) => ({
 });
 
 async function settingsOf(owner) {
-  return SoldierSetting.findOneAndUpdate({ owner }, { $setOnInsert: { start: monthOf(todayKey()) } }, { upsert: true, new: true, setDefaultsOnInsert: true });
+  return AvatarSetting.findOneAndUpdate({ owner }, { $setOnInsert: { start: monthOf(todayKey()) } }, { upsert: true, new: true, setDefaultsOnInsert: true });
 }
 const takesPart = (settings, id) => settings.mode === 'all' || (settings.mode === 'some' && settings.people.some((p) => String(p) === String(id)));
 
 // Everybody at the company: the active employees, and the logins that have no employee record.
 async function peopleOf(owner) {
-  const [employees, users, soldiers] = await Promise.all([
+  const [employees, users, avatars] = await Promise.all([
     Employee.find({ owner, status: 'active' }).select('employeeName designation department manager dateOfJoining employmentType probationEndsOn confirmedOn shift').sort('employeeName').lean(),
     User.find({ $or: [{ _id: owner }, { companyOwner: owner }], status: 'active' }).select('name role employee createdAt').lean(),
-    Soldier.find({ owner }).select('person look rank').lean(),
+    Avatar.find({ owner }).select('person look rank').lean(),
   ]);
   const all = [
     ...employees.map((employee) => {
@@ -39,11 +39,11 @@ async function peopleOf(owner) {
     ...users.filter((u) => !u.employee).map((u) => ({ _id: u._id, user: u._id, role: u.role, name: u.name, job: '', department: '', manager: null, joined: u.createdAt, employee: null })),
   ];
   return all.map((p) => {
-    const own = soldiers.find((s) => String(s.person) === String(p._id));
+    const own = avatars.find((s) => String(s.person) === String(p._id));
     let byJob = rankOf(p);
     const probation = p.employee?.probationEndsOn && !p.employee.confirmedOn && todayKey(p.employee.probationEndsOn) >= todayKey();
     if (probation && byJob < 3) byJob = 0;
-    return { ...p, byJob, rank: own?.rank ?? byJob, chosen: own?.rank != null, look: own?.look || null };
+    return { ...p, craft: craftOf(p), byJob, rank: own?.rank ?? byJob, chosen: own?.rank != null, look: own?.look || null };
   });
 }
 
@@ -92,7 +92,7 @@ async function finishMonths(settings, people, today) {
   const now = monthOf(today);
   const settled = Number(today.slice(8)) >= 5 ? now : monthOf(addMonths(`${now}-01`, -1));
   const live = [];
-  const saved = await SoldierMonth.find({ owner }).distinct('month');
+  const saved = await AvatarMonth.find({ owner }).distinct('month');
   for (let month = settings.start; month < now; month = nextMonth(month)) {
     if (settings.next && month >= settings.next.from) await useNext(settings);
     if (saved.includes(month)) continue;
@@ -103,7 +103,7 @@ async function finishMonths(settings, people, today) {
     });
     if (month < settled) {
       // Two people can open the page at the same moment; the first one wins.
-      if (rows.length) await SoldierMonth.insertMany(rows, { ordered: false }).catch((err) => { if (err.code !== 11000) throw err; });
+      if (rows.length) await AvatarMonth.insertMany(rows, { ordered: false }).catch((err) => { if (err.code !== 11000) throw err; });
     } else live.push(...rows);
   }
   if (settings.next && now >= settings.next.from) await useNext(settings);
@@ -144,7 +144,7 @@ async function countAll(owner) {
   const everybody = await peopleOf(owner);
   const live = await finishMonths(settings, everybody, today);
   const rules = rulesIn(settings);
-  const [counted, saved] = await Promise.all([countMonth(owner, everybody, monthOf(today), rules, today), SoldierMonth.find({ owner }).sort('month').lean()]);
+  const [counted, saved] = await Promise.all([countMonth(owner, everybody, monthOf(today), rules, today), AvatarMonth.find({ owner }).sort('month').lean()]);
   const members = everybody.filter((p) => takesPart(settings, p._id)).map((p) => {
     const month = counted.get(String(p._id));
     const past = [...saved, ...live].filter((m) => String(m.person) === String(p._id));

@@ -1,17 +1,17 @@
-// Everybody's soldier: the rank follows the job, the suit follows the month, the level follows the whole time here.
+// Everybody's avatar: the rank follows the job, the suit follows the month, the level follows the whole time here.
 const express = require('express');
 const mongoose = require('mongoose');
 const Recognition = require('../models/Recognition');
-const Soldier = require('../models/Soldier');
-const { LOOKS } = require('../models/Soldier');
+const Avatar = require('../models/Avatar');
+const { LOOKS } = require('../models/Avatar');
 const { protect } = require('../middleware/auth');
 const { addDays, todayKey } = require('../utils/calendar');
 const { fail, finalSay, route, same } = require('../utils/hr/access');
 const { tellUsers } = require('../utils/notify');
 const { hasFullAccess } = require('../utils/roles');
-const { forget, monthOf, nextMonth, peopleOf, rulesIn, seesPoints, settingsOf, stateOf, takesPart } = require('../utils/soldiers/count');
-const { mondayOf } = require('../utils/soldiers/events');
-const { ATTENDANCE, RULES, questFor } = require('../utils/soldiers/rules');
+const { forget, monthOf, nextMonth, peopleOf, rulesIn, seesPoints, settingsOf, stateOf, takesPart } = require('../utils/avatars/count');
+const { mondayOf } = require('../utils/avatars/events');
+const { ATTENDANCE, RULES, questFor } = require('../utils/avatars/rules');
 
 const router = express.Router();
 router.use(protect, express.json({ limit: '3mb' }));
@@ -27,18 +27,18 @@ const isId = (id) => mongoose.isValidObjectId(id);
 // Nobody confirms their own; it is for the manager, and without one for HR.
 const confirms = (user, p) => String(p._id) !== String(user.employee || user._id) && (hasFullAccess(user) || same(p.manager, user) || (user.role === 'hr' && !p.manager));
 
-const brief = (p, soldier) => ({
-  _id: p._id, name: p.name, job: p.job, department: p.department, rank: p.rank, look: p.look, face: !!soldier?.face,
+const brief = (p, avatar) => ({
+  _id: p._id, name: p.name, job: p.job, department: p.department, rank: p.rank, craft: p.craft, look: p.look, face: !!avatar?.face,
 });
 
 async function meIn(req) {
   const state = await stateOf(req.companyOwnerId);
   const me = state.members.find((p) => String(p._id) === ownId(req));
-  if (!me) throw fail(404, 'The soldiers are not switched on for you.');
+  if (!me) throw fail(404, 'The avatars are not switched on for you.');
   return { ...state, me };
 }
 
-// What this person has to confirm, also when they have no soldier themselves.
+// What this person has to confirm, also when they have no avatar themselves.
 async function toConfirm(req) {
   const waiting = await Recognition.find({ owner: req.companyOwnerId, status: 'waiting' }).sort('day').lean();
   if (!waiting.length) return [];
@@ -55,23 +55,24 @@ router.get('/on', route(async (req) => {
 router.get('/waiting', route(toConfirm));
 
 router.get('/me', route(async (req) => {
-  const { me, rules, settings, today } = await meIn(req);
-  const [soldier, claims, sent] = await Promise.all([
-    Soldier.findOne({ person: me._id }).lean(),
+  const { me, rules, settings, today, teamDone } = await meIn(req);
+  const [avatar, claims, sent] = await Promise.all([
+    Avatar.findOne({ person: me._id }).lean(),
     Recognition.find({ owner: req.companyOwnerId, person: me._id, kind: { $ne: 'thanks' }, $or: [{ status: 'waiting' }, { status: 'declined', answeredOn: { $gte: addDays(today, -14) } }] }).sort('-day').lean(),
     Recognition.find({ by: req.user._id, kind: 'thanks', day: { $gte: mondayOf(today) } }).select('person').lean(),
   ]);
   const [rule, count, part] = questFor(me.role);
   return {
-    ...brief(me, soldier),
+    ...brief(me, avatar),
     today,
     month: { points: me.points, most: me.most, total: me.total, suit: me.suit, expected: me.days.expected, away: me.days.days - me.days.expected, recorded: me.days.recorded },
+    team: { count: rules.teamGoal, done: Math.min(rules.teamGoal, teamDone), points: rules.points.team },
     level: me.level, lifetime: me.lifetime, months: me.months,
     log: me.log.slice(0, 12).map((e) => ({ day: e.day, text: e.text, part: e.part ?? RULES[e.rule][0], points: rules.points[e.rule] })),
     quest: { rule, count, part, done: Math.min(count, me.thisWeek.filter((e) => e.rule === rule).length), points: rules.points.quest },
     past: me.past.map((m) => ({ month: m.month, rank: m.rank, suit: m.suit, total: m.total })),
     counts: [...me.past, me].reduce((all, m) => { for (const [k, n] of Object.entries(m.counts || {})) all[k] = (all[k] || 0) + n; return all; }, {}),
-    own: soldier?.face ? { face: soldier.face, shots: soldier.shots } : null,
+    own: avatar?.face ? { face: avatar.face, shots: avatar.shots } : null,
     cut: rules.cut, points: rules.points,
     showSuits: settings.showSuits,
     claims: claims.map(({ _id, kind, text, day, status }) => ({ _id, kind, text, day, status })),
@@ -85,27 +86,29 @@ router.get('/today', route(async (req) => {
   const state = await stateOf(req.companyOwnerId);
   const me = state.members.find((p) => String(p._id) === ownId(req));
   if (!me) return null;
-  const soldier = await Soldier.findOne({ person: me._id }).select('shots.head').lean();
-  return { ...brief(me), total: me.total, suit: me.suit, level: me.level, cut: state.rules.cut, picture: soldier?.shots?.head || null };
+  const avatar = await Avatar.findOne({ person: me._id }).select('shots.head').lean();
+  return { ...brief(me), total: me.total, suit: me.suit, level: me.level, cut: state.rules.cut, picture: avatar?.shots?.head || null };
 }));
 
 router.get('/team', route(async (req) => {
-  const { members, settings, rules, teamDone } = await stateOf(req.companyOwnerId);
-  if (!hasFullAccess(req.user) && !members.some((p) => String(p._id) === ownId(req))) throw fail(404, 'The soldiers are not switched on for you.');
+  const { members, settings, rules, teamDone, today } = await stateOf(req.companyOwnerId);
+  if (!hasFullAccess(req.user) && !members.some((p) => String(p._id) === ownId(req))) throw fail(404, 'The avatars are not switched on for you.');
   const shown = members.map((p) => {
     const sees = seesPoints(req.user, p);
     return { p, sees, suit: settings.showSuits || sees ? p.suit : null };
   });
   // Of the five pictures somebody has, only the one that is shown is read.
-  const soldiers = (await Promise.all([0, 1, 2, 3, 4].map((suit) => {
+  const avatars = (await Promise.all([0, 1, 2, 3, 4].map((suit) => {
     const wearing = shown.filter((x) => (x.suit || 0) === suit).map((x) => x.p._id);
-    return wearing.length ? Soldier.find({ person: { $in: wearing }, shots: { $ne: null } }, { face: 0, 'shots.head': 0, 'shots.suits': { $slice: [suit, 1] } }).lean() : [];
+    return wearing.length ? Avatar.find({ person: { $in: wearing }, shots: { $ne: null } }, { person: 1, 'face.f': 1, 'shots.kit': 1, 'shots.suits': { $slice: [suit, 1] } }).lean() : [];
   }))).flat();
   return {
+    today,
     goal: { count: rules.teamGoal, done: Math.min(rules.teamGoal, teamDone), points: rules.points.team },
     people: shown.map(({ p, sees, suit }) => {
-      const picture = soldiers.find((s) => same(s.person, p._id))?.shots?.suits?.[0] || null;
-      return { ...brief(p, picture && { face: true }), me: String(p._id) === ownId(req), level: p.level, suit, picture, ...(sees && { total: p.total, points: p.points, most: p.most }) };
+      const own = avatars.find((s) => same(s.person, p._id));
+      const picture = own?.shots?.suits?.[0] || null;
+      return { ...brief(p, own), kit: own?.shots?.kit || 1, f: !!own?.face?.f, me: String(p._id) === ownId(req), level: p.level, suit, picture, ...(sees && { total: p.total, points: p.points, most: p.most }) };
     }),
   };
 }));
@@ -114,9 +117,9 @@ router.get('/rules', route(async (req) => {
   const owner = req.companyOwnerId;
   const [settings, people] = await Promise.all([settingsOf(owner), peopleOf(owner)]);
   const manages = hasFullAccess(req.user);
-  if (!manages && !takesPart(settings, ownId(req))) throw fail(404, 'The soldiers are not switched on for you.');
+  if (!manages && !takesPart(settings, ownId(req))) throw fail(404, 'The avatars are not switched on for you.');
   return {
-    manages, ...rulesIn(settings), parts: Object.fromEntries(Object.entries(RULES).map(([k, [part]]) => [k, part])),
+    manages, craft: people.find((p) => String(p._id) === ownId(req))?.craft || 'office', ...rulesIn(settings), parts: Object.fromEntries(Object.entries(RULES).map(([k, [part]]) => [k, part])),
     next: settings.next ? { from: settings.next.from, ...(manages && rulesIn(settings.next)) } : null,
     startsOn: `${nextMonth(monthOf(todayKey()))}-01`,
     ...(manages && {
@@ -168,15 +171,15 @@ router.put('/rank/:person', finalSay, route(async (req) => {
   if (rank !== null && !whole(rank, 0, 4)) throw fail(400, 'Choose a rank.');
   const person = (await peopleOf(req.companyOwnerId)).find((p) => String(p._id) === req.params.person);
   if (!person) throw fail(404, 'This person was not found.');
-  await Soldier.updateOne({ person: person._id }, { $set: { rank }, $setOnInsert: { owner: req.companyOwnerId } }, { upsert: true });
+  await Avatar.updateOne({ person: person._id }, { $set: { rank }, $setOnInsert: { owner: req.companyOwnerId } }, { upsert: true });
   return null;
 }));
 
-const change = (req, set) => Soldier.updateOne({ person: ownId(req) }, { $set: set, $setOnInsert: { owner: req.companyOwnerId } }, { upsert: true });
+const change = (req, set) => Avatar.updateOne({ person: ownId(req) }, { $set: set, $setOnInsert: { owner: req.companyOwnerId } }, { upsert: true });
 const isPicture = (value) => typeof value === 'string' && value.length < 400000 && /^data:image\/(webp|png);base64,[A-Za-z0-9+/]+=*$/.test(value);
 
 router.put('/look', route(async (req) => {
-  if (!LOOKS.includes(req.body.look)) throw fail(400, 'Choose one of the soldiers.');
+  if (!LOOKS.includes(req.body.look)) throw fail(400, 'Choose one of the ready looks.');
   await change(req, { look: req.body.look, face: null, shots: null });
   return null;
 }));
@@ -186,9 +189,9 @@ router.put('/face', route(async (req) => {
   const { face, shots } = req.body;
   if (face !== undefined) {
     if (!face || typeof face !== 'object' || Array.isArray(face) || JSON.stringify(face).length > 150000) throw fail(400, 'This face could not be saved.');
-  } else if (!(await Soldier.exists({ person: ownId(req), face: { $ne: null } }))) throw fail(404, 'You have no face of your own yet.');
-  if (!shots || !whole(shots.rank, 0, 4) || !isPicture(shots.head) || !Array.isArray(shots.suits) || shots.suits.length !== 5 || !shots.suits.every(isPicture)) throw fail(400, 'The pictures of your soldier could not be saved.');
-  await change(req, { ...(face && { face }), shots: { rank: shots.rank, head: shots.head, suits: shots.suits } });
+  } else if (!(await Avatar.exists({ person: ownId(req), face: { $ne: null } }))) throw fail(404, 'You have no face of your own yet.');
+  if (!shots || shots.kit !== 2 || !whole(shots.rank, 0, 4) || !isPicture(shots.head) || !Array.isArray(shots.suits) || shots.suits.length !== 5 || !shots.suits.every(isPicture)) throw fail(400, 'The pictures of your avatar could not be saved.');
+  await change(req, { ...(face && { face }), shots: { kit: 2, rank: shots.rank, head: shots.head, suits: shots.suits } });
   return null;
 }));
 router.delete('/face', route(async (req) => {
@@ -205,7 +208,7 @@ router.post('/thanks', route(async (req) => {
   if (sent.some((s) => same(s.person, to._id))) throw fail(409, `You already thanked ${to.name} this week.`);
   if (sent.length >= THANKS_A_WEEK) throw fail(409, `You can thank ${THANKS_A_WEEK} colleagues a week.`);
   const thanks = await Recognition.create({ owner: req.companyOwnerId, kind: 'thanks', person: to._id, by: req.user._id, text: req.body.text, day: today, status: 'confirmed', answeredOn: today });
-  tellUsers(req.companyOwnerId, [to.user], { title: `${req.user.name} thanked you`, message: thanks.text, link: '/soldiers' });
+  tellUsers(req.companyOwnerId, [to.user], { title: `${req.user.name} thanked you`, message: thanks.text, link: '/avatars' });
   return null;
 }, 201));
 
@@ -216,7 +219,7 @@ router.post('/learned', route(async (req) => {
   const claim = await Recognition.create({ owner: req.companyOwnerId, kind: req.body.kind, person: me._id, by: req.user._id, text: req.body.text, day: today });
   const manager = me.manager ? [me.manager] : everybody.filter((p) => p.role === 'hr' && !same(p._id, me._id)).map((p) => p.user);
   const answerers = manager.length ? manager : everybody.filter((p) => hasFullAccess(p) && !same(p._id, me._id)).map((p) => p.user);
-  tellUsers(req.companyOwnerId, answerers, { title: `${me.name} learned something`, message: `${claim.text}. Please confirm it.`, link: '/soldiers?tab=confirm' });
+  tellUsers(req.companyOwnerId, answerers, { title: `${me.name} learned something`, message: `${claim.text}. Please confirm it.`, link: '/avatars?tab=confirm' });
   return null;
 }, 201));
 router.delete('/learned/:id', route(async (req) => {
@@ -230,7 +233,7 @@ router.post('/learned/:id/answer', route(async (req) => {
   if (!person || !confirms(req.user, person)) throw fail(404, 'This was already answered.');
   claim.set({ status: req.body.ok ? 'confirmed' : 'declined', answeredBy: req.user._id, answeredOn: todayKey() });
   await claim.save();
-  tellUsers(req.companyOwnerId, [person.user], { title: req.body.ok ? 'What you learned is confirmed' : 'What you learned was not confirmed', message: claim.text, link: '/soldiers' });
+  tellUsers(req.companyOwnerId, [person.user], { title: req.body.ok ? 'What you learned is confirmed' : 'What you learned was not confirmed', message: claim.text, link: '/avatars' });
   return null;
 }));
 
