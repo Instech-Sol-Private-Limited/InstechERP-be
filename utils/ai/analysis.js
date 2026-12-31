@@ -79,7 +79,7 @@ async function work(analysis) {
   const signals = figuresOf(now);
   const before = await earlier(owner, signals);
   const { data } = await ask({
-    owner, user: analysis.by, feature: 'analysis', action: 'analysis', settings, deep: true,
+    owner, user: analysis.by, feature: 'analysis', action: 'analysis', page: LINK, settings, deep: true,
     schema: schemaFor(signals.map((f) => f.key)),
     system: [
       'You advise the founder of Instech Sol, a software company in Pakistan with clients around the world. You read the company\'s own figures and say whether it is moving in the right direction.',
@@ -128,7 +128,7 @@ async function answerQuestion({ owner, user, question }) {
   const { mask, figures } = prepare(now);
   const last = (await AiAnalysis.findOne({ owner, status: 'ready' }).sort('-createdAt').lean())?.summary || '';
   const answer = await ask({
-    owner, user: user._id, feature: 'analysis', action: 'question', settings, deep: true,
+    owner, user: user._id, feature: 'analysis', action: 'question', page: LINK, settings, deep: true,
     system: [
       'You advise the founder of Instech Sol, a software company in Pakistan. Answer the question from the company\'s own figures, in at most 180 words. Name the figures you used. When they do not hold the answer, say what is missing. Plain text, "- " for lists.',
       settings.about && `About the company:\n${mask.hide(settings.about)}`, RULES,
