@@ -18,6 +18,7 @@ const deskRequestSchema = new mongoose.Schema(
     askedBy: { type: String, enum: ['staff', 'employee'], required: true },
     topic: { type: String, enum: [...new Set([...STAFF_TOPICS, ...Object.values(EMPLOYEE_TOPICS).flat()])], required: [true, 'Choose what it is about'] },
     title: { type: String, trim: true, required: [true, 'Say what you need'], maxlength: 120 },
+    wants: [String], // the documents that are asked for, keys of utils/documents/files.js
     dueDate: { type: String, default: '' }, // YYYY-MM-DD
     status: { type: String, enum: ['with_employee', 'with_staff', 'done', 'cancelled'], required: true }, // who has to act
     messages: [
@@ -27,6 +28,7 @@ const deskRequestSchema = new mongoose.Schema(
         side: { type: String, enum: ['staff', 'employee'], required: true },
         text: { type: String, trim: true, maxlength: 1000, default: '' },
         link: { type: String, trim: true, maxlength: 500, default: '' },
+        files: [{ _id: false, document: { type: mongoose.Schema.Types.ObjectId, ref: 'OfficeDocument' }, name: String }],
         at: { type: Date, default: Date.now },
       },
     ],

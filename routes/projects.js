@@ -7,6 +7,7 @@ const Payroll = require('../models/Payroll');
 const ProjectAssignment = require('../models/ProjectAssignment');
 const TimeLog = require('../models/TimeLog');
 const User = require('../models/User');
+const { forgetRecord } = require('../utils/documents/history');
 const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require('../utils/currency');
 const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
@@ -289,6 +290,7 @@ router.delete('/:id', canManage, async (req, res, next) => {
       Payment.deleteMany({ project: req.params.id }),
       Invoice.deleteMany({ project: req.params.id }),
       ProjectAssignment.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
+      forgetRecord(req.companyOwnerId, req.params.id),
       TimeLog.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
       ...[PaymentStage, ProjectNote, ProjectPlan, ProjectTask, ProjectUpdate, ChangeRequest, ...DEVELOPMENT].map((model) => model.deleteMany({ project: req.params.id })),
     ]);

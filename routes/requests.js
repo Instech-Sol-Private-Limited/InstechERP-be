@@ -6,6 +6,7 @@ const { protect } = require('../middleware/auth');
 const { runsAccounts } = require('../utils/accounts/access');
 const { isDateKey, todayKey } = require('../utils/calendar');
 const { DESK_NAME, OPEN, deskEvent, moveOn, readMessage, tellEmployees } = require('../utils/desk');
+const { categoryOf } = require('../utils/documents/files');
 const { fail, route, runsHr, same } = require('../utils/hr/access');
 
 const router = express.Router();
@@ -43,6 +44,7 @@ desk.get('/', route(async (req) => {
 // The same request can go to several people; each of them answers their own.
 desk.post('/', route(async (req) => {
   const { topic, title, dueDate = '' } = req.body;
+  const wants = topic === 'document' && req.params.desk === 'hr' ? [...new Set([].concat(req.body.wants || []))].filter((key) => categoryOf('employee', key)) : [];
   const ids = [...new Set([].concat(req.body.employees || []).map(String))].filter((id) => /^[a-f\d]{24}$/i.test(id));
   if (!DeskRequest.STAFF_TOPICS.includes(topic)) throw fail(400, 'Choose what kind of request it is.');
   if (dueDate && (!isDateKey(dueDate) || dueDate < todayKey())) throw fail(400, 'Choose a date from today on.');
@@ -50,7 +52,7 @@ desk.post('/', route(async (req) => {
   if (!employees.length) throw fail(400, 'Choose at least one person.');
   const message = readMessage(req.body, false);
   const messages = message.text || message.link ? [{ ...message, by: req.user._id, side: 'staff' }] : [];
-  const rows = await DeskRequest.create(employees.map((e) => ({ owner: req.companyOwnerId, desk: req.params.desk, employee: e._id, askedBy: 'staff', topic, title, dueDate, status: 'with_employee', messages, createdBy: req.user._id })));
+  const rows = await DeskRequest.create(employees.map((e) => ({ owner: req.companyOwnerId, desk: req.params.desk, employee: e._id, askedBy: 'staff', topic, title, wants, dueDate, status: 'with_employee', messages, createdBy: req.user._id })));
   rows.forEach((r) => deskEvent('asked', r, req.user, employees.find((e) => same(e, r.employee))));
   await tellEmployees(req.companyOwnerId, employees.map((e) => e._id), { title: `${DESK_NAME[req.params.desk]} needs something from you: ${rows[0].title}`, message: message.text, link: PORTAL });
   return { sent: rows.length };

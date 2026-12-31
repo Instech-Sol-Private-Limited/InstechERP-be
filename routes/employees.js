@@ -24,6 +24,7 @@ const Avatar = require('../models/Avatar');
 const AvatarMonth = require('../models/AvatarMonth');
 const ProjectTask = require('../models/ProjectTask');
 const PolicyAcknowledgement = require('../models/PolicyAcknowledgement');
+const { forgetRecord } = require('../utils/documents/history');
 const { protect, requirePermission, restrictTo } = require('../middleware/auth');
 const { recordPunches, forgetDevicePunches } = require('../utils/punches');
 const { forgetPeople } = require('../utils/mail/people');
@@ -227,6 +228,7 @@ router.delete('/:id', canManage, async (req, res, next) => {
       PayrollRequest.deleteMany({ employee: employee._id }),
       DeskRequest.deleteMany({ employee: employee._id }),
       Journey.deleteMany({ employee: employee._id }),
+      forgetRecord(req.companyOwnerId, employee._id),
       PolicyAcknowledgement.deleteMany({ employee: employee._id }),
       EmployeeAsset.deleteMany({ employee: employee._id }),
       DailyUpdate.deleteMany({ employee: employee._id }),
