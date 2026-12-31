@@ -11,6 +11,7 @@ const { withScore } = require('../utils/performance');
 const { MANAGER_ROLES, hasFullAccess } = require('../utils/roles');
 const { measurePeople } = require('../utils/projects/metrics');
 const { measureDevelopers } = require('../utils/development/metrics');
+const { measureBd } = require('../utils/bd/metrics');
 const { SOURCES } = require('../utils/projects/kpiSources');
 const { monthlyTimesheet } = require('../utils/timesheet');
 
@@ -69,12 +70,13 @@ router.get('/', async (req, res, next) => {
     end.setUTCMonth(end.getUTCMonth() + 1);
     const sources = kpis.filter((k) => k.source);
     const [first, last] = [`${month}-01`, addDays(addMonths(`${month}-01`, 1), -1)];
-    const [reviews, hours, sheets, measured, developers] = await Promise.all([
+    const [reviews, hours, sheets, measured, developers, bds] = await Promise.all([
       PerformanceReview.find({ employee: { $in: ids }, month }).populate('reviewedBy', 'name').lean(),
       TimeLog.aggregate([{ $match: { owner, employee: { $in: ids }, date: { $gte: start, $lt: end }, status: { $nin: ['draft', 'rejected'] } } }, { $group: { _id: '$employee', hours: { $sum: '$hours' } } }]),
       Promise.all(members.map((m) => monthlyTimesheet(m, month))),
       sources.length ? measurePeople(owner, ids, first, last) : {},
       sources.length ? measureDevelopers(owner, ids, first, last) : {},
+      sources.length ? measureBd(owner, ids, first, last) : {},
     ]);
     res.json({
       success: true,
@@ -96,7 +98,7 @@ router.get('/', async (req, res, next) => {
             attendance: sheets[i].summary,
             loggedHours: hours.find((h) => String(h._id) === String(m._id))?.hours || 0,
             // What the ERP already knows, by KPI.
-            measured: Object.fromEntries(sources.map((k) => [k._id, ({ ...measured[m._id], ...developers[m._id] })[k.source] ?? null])),
+            measured: Object.fromEntries(sources.map((k) => [k._id, ({ ...measured[m._id], ...developers[m._id], ...bds[m._id] })[k.source] ?? null])),
             review: review ? withScore(review) : null,
           };
         }),

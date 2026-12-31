@@ -14,6 +14,8 @@ const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { recalcProjectFinancials } = require('../utils/projectOps');
 const Invoice = require('../models/Invoice');
 const ChangeRequest = require('../models/ChangeRequest');
+const Lead = require('../models/Lead');
+const PaymentStage = require('../models/PaymentStage');
 const ProjectPlan = require('../models/ProjectPlan');
 const ProjectTask = require('../models/ProjectTask');
 const ProjectUpdate = require('../models/ProjectUpdate');
@@ -315,11 +317,12 @@ router.delete('/:id', canManage, async (req, res, next) => {
     const project = await Project.findOneAndDelete(mine);
     if (!project) return res.status(404).json({ success: false, message: 'Project not found.' });
     await Promise.all([
+      Lead.updateMany({ project: req.params.id }, { project: null }),
       Payment.deleteMany({ project: req.params.id }),
       Invoice.deleteMany({ project: req.params.id }),
       ProjectAssignment.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
       TimeLog.deleteMany({ project: req.params.id, owner: req.companyOwnerId }),
-      ...[ProjectPlan, ProjectTask, ProjectUpdate, ChangeRequest, ...DEVELOPMENT].map((model) => model.deleteMany({ project: req.params.id })),
+      ...[PaymentStage, ProjectPlan, ProjectTask, ProjectUpdate, ChangeRequest, ...DEVELOPMENT].map((model) => model.deleteMany({ project: req.params.id })),
     ]);
     res.json({ success: true, message: 'Project, payments, assignments and time logs deleted.' });
   } catch (err) { next(err); }

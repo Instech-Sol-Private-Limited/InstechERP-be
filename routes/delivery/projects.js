@@ -15,6 +15,8 @@ const { PLANS, checklistFor, choices, datedPlan } = require('../../utils/project
 const { FINISHED, checkReady, keyOf, noteStage, planFor, updateProgress } = require('../../utils/projects/progress');
 const { projectRows, slim } = require('../../utils/projects/rows');
 const { projectChanged } = require('../../utils/recordEvents');
+const { announceReady } = require('../../utils/bd/stages');
+const PaymentStage = require('../../models/PaymentStage');
 const { addDays, isDateKey, todayKey } = require('../../utils/calendar');
 const { hasFullAccess } = require('../../utils/roles');
 
@@ -37,10 +39,12 @@ router.get('/:id', route(async (req) => {
   ]);
   const loggedOn = Object.fromEntries(hours.map((h) => [String(h._id), h.hours]));
   const prices = seesPrices(req.user);
+  const paid = await PaymentStage.find({ project: project._id, milestone: { $ne: null } }).distinct('milestone');
   return {
     today: todayKey(),
     project: { ...project, deadline: keyOf(project.deadline), startDate: keyOf(project.startDate) },
     plan,
+    paymentWaits: paid, // which milestones the client pays for; never how much
     tasks: tasks.map((t) => ({ ...t, hours: loggedOn[t._id] || 0 })),
     changes: changes.map(({ price, currency, ...c }) => ({ ...c, ...(prices && { price, currency }), canDecide: c.status === 'waiting' && hasFullAccess(req.user) })),
     updates,
@@ -107,7 +111,7 @@ router.post('/:id/plan/start', route(async (req) => {
   if (!isDateKey(start) || !isDateKey(end)) throw fail(400, 'Choose when the work starts and ends.');
   if (end < start) throw fail(400, 'The end cannot be before the start.');
   const plan = await planFor(req.companyOwnerId, project._id);
-  if (plan.milestones.length) throw fail(409, 'This project already has a plan.');
+  if (plan.milestones.some((m) => !m.fromSale)) throw fail(409, 'This project already has a plan.');
 
   let milestones;
   let checklist;
@@ -126,16 +130,18 @@ router.post('/:id/plan/start', route(async (req) => {
     milestones = sorted.map((m) => ({ title: m.title, due: scale ? addDays(start, Math.round(span(first, m.planned) * scale)) : end, tasks: tasks.filter((t) => String(t.milestone) === String(m._id)).map(({ title, details, work, estimateHours, priority }) => ({ title, details, work, estimateHours, priority })) }));
     checklist = old.checklist.map((c) => ({ title: c.title, group: c.group }));
   }
-  plan.milestones = milestones.map((m) => ({ title: m.title, due: m.due, planned: m.due }));
+  // Milestones from the handover stay, because the payments wait for them.
+  const kept = plan.milestones.length;
+  plan.milestones.push(...milestones.map((m) => ({ title: m.title, due: m.due, planned: m.due })));
   if (!plan.checklist.length) plan.checklist = checklist;
   await plan.save();
-  await ProjectTask.insertMany(milestones.flatMap((m, i) => m.tasks.map((t) => ({ ...t, owner: req.companyOwnerId, project: project._id, milestone: plan.milestones[i]._id, due: m.due, createdBy: req.user._id }))));
+  await ProjectTask.insertMany(milestones.flatMap((m, i) => m.tasks.map((t) => ({ ...t, owner: req.companyOwnerId, project: project._id, milestone: plan.milestones[kept + i]._id, due: m.due, createdBy: req.user._id }))));
   await updateProgress(project._id);
   return null;
 }, 201));
 
 // ── The four lists of a plan ────────────────────────────────────────────────
-const LISTS = { milestones: ['title', 'due'], materials: ['title', 'due', 'note'], risks: ['title', 'likelihood', 'impact', 'response'], checklist: ['title', 'group', 'skipped'] };
+const LISTS = { milestones: ['title', 'startOn', 'due', 'revisedOn', 'blocker', 'note'], materials: ['title', 'due', 'note'], risks: ['title', 'likelihood', 'impact', 'response'], checklist: ['title', 'group', 'skipped'] };
 
 async function openList(req) {
   const { list } = req.params;
@@ -145,8 +151,8 @@ async function openList(req) {
   const item = req.params.item && plan[list].id(req.params.item);
   if (req.params.item && !item) throw fail(404, 'This is no longer on the list. Refresh and look again.');
   const values = pick(req.body, LISTS[list]);
-  if (values.due === '') values.due = null;
-  noPasswords(values.title, values.note, values.response);
+  for (const key of ['due', 'startOn', 'revisedOn']) if (values[key] === '') values[key] = null;
+  noPasswords(values.title, values.note, values.response, values.blocker);
   return { list, project, plan, item, values };
 }
 
@@ -171,6 +177,7 @@ router.patch('/:id/plan/:list/:item', route(async (req) => {
   if (done === false) item.set({ doneOn: null, doneBy: null });
   await plan.save();
   if (finishing && list === 'milestones') projectNews('milestone.done', project, req.companyOwnerId, req.user, 'plan', { milestone: item.title, due: item.due });
+  if (finishing && list === 'milestones') await announceReady(req.companyOwnerId, project._id, { milestone: item._id }, req.user);
   if (finishing && list === 'materials') projectNews('material.received', project, req.companyOwnerId, req.user, 'brief', { material: item.title });
   return null;
 }));
@@ -179,6 +186,7 @@ router.delete('/:id/plan/:list/:item', route(async (req) => {
   const { list, plan, item, project } = await openList(req);
   if (list === 'milestones') {
     if (plan.agreedOn && !hasFullAccess(req.user)) throw fail(403, 'The brief is agreed, so only the Operations Manager can delete a milestone. You can still move its date.');
+    if (await PaymentStage.exists({ project: project._id, milestone: item._id })) throw fail(409, 'A client payment waits for this milestone, so BD has to move the payment first. You can still change its title and date.');
     await ProjectTask.updateMany({ project: project._id, milestone: item._id }, { milestone: null });
   }
   item.deleteOne();
