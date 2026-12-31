@@ -9,5 +9,10 @@ const SOURCES = [
   { key: 'reviewsOnTime', name: 'Code reviews answered on time', unit: '%', better: 'higher', target: 90 },
   { key: 'reviewsDone', name: 'Code reviews done', unit: 'reviews', better: 'higher', target: 8 },
   { key: 'bugsFixed', name: 'Bugs fixed', unit: 'bugs', better: 'higher', target: 5 },
+  // From the daily log and the leads (see measureBd in utils/bd/metrics.js).
+  { key: 'proposalsSent', name: 'Proposals sent', unit: 'proposals', better: 'higher', target: 100 },
+  { key: 'proposalsViewed', name: 'Proposals viewed by the client', unit: '%', better: 'higher', target: 30 },
+  { key: 'proposalsAnswered', name: 'Proposals answered', unit: '%', better: 'higher', target: 10 },
+  { key: 'clientsWon', name: 'Clients won', unit: 'clients', better: 'higher', target: 3 },
 ];
 module.exports = { SOURCES, SOURCE_KEYS: SOURCES.map((s) => s.key) };

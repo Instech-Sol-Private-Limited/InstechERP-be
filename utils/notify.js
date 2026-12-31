@@ -11,6 +11,8 @@ const quietly = (work) => (...args) => work(...args).catch((err) => console.erro
 
 const tellEmployees = quietly(async (owner, employees, what) => send(owner, await User.find({ employee: { $in: [].concat(employees) }, status: 'active' }).distinct('_id'), what));
 
+const tellUsers = quietly((owner, users, what) => send(owner, [...new Set(users.filter(Boolean).map((u) => String(u._id || u)))], what));
+
 const DESK_ROLE = { hr: 'hr', accounts: 'accountant' };
 // Whoever works there, or the people with full access when nobody does.
 const tellDesk = quietly(async (owner, desk, what) => {
@@ -18,4 +20,4 @@ const tellDesk = quietly(async (owner, desk, what) => {
   await send(owner, staff.length ? staff : await User.find({ $or: [{ _id: owner }, { companyOwner: owner }], role: { $in: FULL_ACCESS_ROLES }, status: 'active' }).distinct('_id'), what);
 });
 
-module.exports = { tellEmployees, tellDesk };
+module.exports = { tellEmployees, tellUsers, tellDesk };

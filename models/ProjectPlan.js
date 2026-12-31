@@ -30,7 +30,8 @@ const projectPlanSchema = new mongoose.Schema(
     agreedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 
     // `planned` is the date that was agreed. `due` can move, but lateness is measured against `planned`.
-    milestones: [{ title, due: { ...day, required: [true, 'Choose a date'] }, planned: day, ...finished }],
+    // `fromSale` ones came with the handover from BD, and each has a payment behind it.
+    milestones: [{ title, startOn: day, due: { ...day, required: [true, 'Choose a date'] }, planned: day, revisedOn: day, blocker: text(300), note: text(500), fromSale: { type: Boolean, default: false }, ...finished }],
     // What the client still has to give.
     materials: [{ title, due: day, note: text(500), ...finished }],
     risks: [{ title, likelihood: { type: String, enum: LEVELS, default: 'medium' }, impact: { type: String, enum: LEVELS, default: 'medium' }, response: text(500), ...finished }],

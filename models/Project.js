@@ -22,6 +22,7 @@ const projectSchema = new mongoose.Schema(
     endDate: { type: Date, default: null },
 
     // Enterprise delivery controls
+    bd: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // who won it
     projectManagers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     deliveryStage: { type: String, enum: ['discovery', 'planning', 'development', 'qa', 'review', 'delivered', 'support'], default: 'development' },
     healthStatus: { type: String, enum: ['on_track', 'at_risk', 'blocked', 'needs_attention'], default: 'on_track' },
@@ -48,5 +49,6 @@ projectSchema.virtual('paymentCount', { ref: 'Payment', localField: '_id', forei
 
 projectSchema.index({ user: 1, createdAt: -1 });
 projectSchema.index({ projectManagers: 1 });
+projectSchema.index({ bd: 1 });
 
 module.exports = mongoose.model('Project', projectSchema);

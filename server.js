@@ -22,6 +22,7 @@ app.use(cors({
 app.use('/api/device-events', require('./routes/deviceEvents'));
 // Emails can be large, so these routes read the body themselves, after the sign-in is checked.
 app.use('/api/mail', require('./routes/mail'));
+app.use('/api/bd/import', require('./routes/bd/import'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -65,6 +66,10 @@ app.use('/api/development/releases', require('./routes/development/releases'));
 app.use('/api/development/notes', require('./routes/development/notes'));
 app.use('/api/development/skills', require('./routes/development/skills'));
 app.use('/api/development', require('./routes/development'));
+app.use('/api/bd/proposals', require('./routes/bd/proposals'));
+app.use('/api/bd/leads', require('./routes/bd/leads'));
+app.use('/api/bd/payments', require('./routes/bd/payments'));
+app.use('/api/bd', require('./routes/bd'));
 app.use('/api/requests', require('./routes/requests'));
 app.use('/api/corrections', require('./routes/corrections'));
 app.use('/api/portal', require('./routes/portal'));

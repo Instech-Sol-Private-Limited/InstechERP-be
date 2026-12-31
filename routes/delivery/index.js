@@ -12,6 +12,7 @@ const { protect } = require('../../middleware/auth');
 const { fail, projectFilter, projectsOnly, route } = require('../../utils/projects/access');
 const { FIGURES, deliveryFigures } = require('../../utils/projects/metrics');
 const { projectRows, slim } = require('../../utils/projects/rows');
+const { milestoneTracker } = require('../../utils/projects/milestones');
 const { projectsWaitingFor } = require('../../utils/projects/waiting');
 const { workload } = require('../../utils/projects/workload');
 const { mayApprove } = require('../../utils/projects/timeLogs');
@@ -20,6 +21,8 @@ const { hasFullAccess } = require('../../utils/roles');
 
 const router = express.Router();
 router.use(protect, projectsOnly);
+
+router.get('/milestones', route(async (req) => ({ today: todayKey(), projects: await milestoneTracker(await projectFilter(req)) })));
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

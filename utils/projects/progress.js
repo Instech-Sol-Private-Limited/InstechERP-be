@@ -39,7 +39,11 @@ async function noteStage(owner, before, project) {
   const deadline = keyOf(project.deadline);
   await planFor(owner, project._id);
   await ProjectPlan.updateOne({ project: project._id }, is ? { deliveredOn: today, deliveredLate: deadline ? today > deadline : null, supportUntil: addDays(today, SUPPORT_DAYS) } : { deliveredOn: null, deliveredLate: null, supportUntil: null, acceptedOn: null });
-  if (is) await Project.updateOne({ _id: project._id }, { completionPercent: 100 });
+  if (is) {
+    await Project.updateOne({ _id: project._id }, { completionPercent: 100 });
+    // Loaded here, because the BD files need this one.
+    await require('../bd/stages').announceReady(owner, project._id, {});
+  }
   else await updateProgress(project._id);
 }
 
