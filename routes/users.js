@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
+const Picture = require('../models/Picture');
 const User = require('../models/User');
 const Employee = require('../models/Employee');
 const Kpi = require('../models/Kpi');
@@ -104,6 +105,7 @@ router.delete('/:id', async (req, res, next) => {
       Payment.updateMany({ user: target._id }, { user: req.companyOwnerId }),
       Project.updateMany({ projectManagers: target._id }, { $pull: { projectManagers: target._id } }),
       Kpi.deleteMany({ manager: target._id }),
+      Picture.deleteOne({ user: target._id }),
     ]);
     await User.deleteOne({ _id: target._id });
     await forgetPeople([target._id]);
