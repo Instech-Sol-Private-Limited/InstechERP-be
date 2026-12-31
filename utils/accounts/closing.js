@@ -10,12 +10,14 @@ const { balances, membersOf, paymentNet, unassigned } = require('./ledger');
 const { withPayments } = require('./invoices');
 const { lastDayOf } = require('./pay');
 const { taxMonths } = require('./taxes');
+const { borrowedOf } = require('./borrowing');
 
 // Things only a person can confirm.
 const MANUAL = [
   { key: 'receipts', label: 'Every expense has its receipt or bill' },
   { key: 'accruals', label: 'Bills that belong to this month but have not arrived yet are entered' },
   { key: 'review', label: 'Income and spending are compared with last month and the budget, and big differences are explained' },
+  { key: 'balance', label: 'The balance sheet looks right, and company loans match what the lenders say', href: '/accounts?tab=balance' },
 ];
 
 const range = (month) => ({ $gte: new Date(`${month}-01T00:00:00.000Z`), $lte: new Date(`${lastDayOf(month)}T23:59:59.999Z`) });
@@ -41,7 +43,7 @@ async function monthResult(owner, month) {
 
 async function closeChecks(owner, month) {
   const end = lastDayOf(month);
-  const [run, salaries, accounts, held, loose, drafts, bills, sent, taxes] = await Promise.all([
+  const [run, salaries, accounts, held, loose, drafts, bills, sent, taxes, borrowed] = await Promise.all([
     PayrollRun.findOne({ owner, month, status: { $ne: 'rejected' } }).select('status').lean(),
     Payroll.find({ owner, month }).select('status').lean(),
     MoneyAccount.find({ owner, archived: false, openingDate: { $lte: end } }).lean(),
@@ -51,6 +53,7 @@ async function closeChecks(owner, month) {
     Expense.countDocuments({ owner, status: 'pending', dueDate: { $ne: null, $lte: end } }),
     Invoice.find({ owner, status: 'sent', dueDate: { $lte: end } }).lean(),
     taxMonths(owner, { from: month, to: month }),
+    borrowedOf(owner),
   ]);
   const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
   const noAccount = loose.filter((r) => r.day.startsWith(month)).length;
@@ -63,6 +66,7 @@ async function closeChecks(owner, month) {
   const wrong = matched.filter((m) => !m.checked || Math.abs(m.off) >= 1);
   const late = (await withPayments(owner, sent)).filter((i) => i.left > 0).length;
   const owed = taxes.filter((t) => t.left >= 1);
+  const behind = borrowed.filter((l) => l.dueOn && l.dueOn <= end);
 
   // `must` blocks closing. The others are for a decision, not an error.
   return [
@@ -73,6 +77,7 @@ async function closeChecks(owner, month) {
     { key: 'taxes', must: false, label: 'Tax and EOBI held back this month are deposited', ok: !owed.length, detail: owed.length ? `Rs ${Math.round(owed.reduce((s, t) => s + t.left, 0)).toLocaleString('en-US')} still to deposit` : 'Nothing left to deposit', href: '/accounts?tab=taxes' },
     { key: 'invoices', must: false, label: 'Late invoices are followed up', ok: !late, detail: late ? `${n(late, 'invoice is', 'invoices are')} past the due date` : 'No late invoices', href: '/accounts?tab=invoices' },
     { key: 'bills', must: false, label: 'Bills due this month are paid', ok: !bills, detail: bills ? `${n(bills, 'bill')} still to pay` : 'No bills left', href: '/accounts?tab=bills' },
+    ...(borrowed.length ? [{ key: 'loans', must: false, label: 'Payments due on company loans are made', ok: !behind.length, detail: behind.length ? `Still to pay: ${behind.map((l) => l.lender).join(', ')}` : 'Nothing is behind', href: '/accounts?tab=loans&view=company' }] : []),
   ];
 }
 

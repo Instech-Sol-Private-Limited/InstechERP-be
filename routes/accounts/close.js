@@ -4,6 +4,8 @@ const MonthClose = require('../../models/MonthClose');
 const { protect } = require('../../middleware/auth');
 const { accountsOnly, fail, finalSay, route } = require('../../utils/accounts/access');
 const { MANUAL, closeChecks, monthResult } = require('../../utils/accounts/closing');
+const { calculate } = require('../../utils/accounts/balanceSheet');
+const { lastDayOf } = require('../../utils/accounts/pay');
 const { monthName } = require('../../utils/accounts/periods');
 const { settingsFor } = require('../../utils/accounts/settings');
 const { addMonths, isMonthKey, todayKey } = require('../../utils/calendar');
@@ -30,7 +32,8 @@ router.get('/:month', readMonth, route(async (req) => {
     monthResult(owner, addMonths(`${month}-01`, -1).slice(0, 7)),
     settingsFor(owner),
   ]);
-  const manual = MANUAL.map((m) => {
+  // A question that was added after a month was closed is not asked about it.
+  const manual = MANUAL.filter((m) => close.status !== 'closed' || close.ticks.some((t) => t.key === m.key)).map((m) => {
     const tick = close.ticks.find((t) => t.key === m.key);
     return { ...m, manual: true, must: true, ok: !!tick, by: tick?.by?.name || '', at: tick?.at || null };
   });
@@ -66,8 +69,8 @@ router.post('/:month/close', readMonth, finalSay, route(async (req) => {
   const close = await closeOf(req.companyOwnerId, req.params.month);
   if (close.status === 'closed') throw fail(409, 'This month is already closed.');
   await checkReady(req.companyOwnerId, close);
-  const { income, expenses, payroll, profit } = await monthResult(req.companyOwnerId, close.month);
-  close.set({ status: 'closed', closedBy: req.user._id, closedAt: new Date(), comment: '', result: { income, expenses, payroll, profit } });
+  const [{ income, expenses, payroll, profit }, sheet] = await Promise.all([monthResult(req.companyOwnerId, close.month), calculate(req.companyOwnerId, lastDayOf(close.month))]);
+  close.set({ status: 'closed', closedBy: req.user._id, closedAt: new Date(), comment: '', result: { income, expenses, payroll, profit }, sheet });
   await close.save();
   closeEvent('closed', close, req.user);
   return null;
@@ -79,7 +82,7 @@ router.post('/:month/open', readMonth, finalSay, route(async (req) => {
   if (!comment) throw fail(400, 'Say why, so they know what to change.');
   const close = await closeOf(req.companyOwnerId, req.params.month);
   if (close.status === 'open') throw fail(409, 'This month is already open.');
-  close.set({ status: 'open', comment });
+  close.set({ status: 'open', comment, sheet: null });
   await close.save();
   closeEvent('opened', close, req.user);
   return null;

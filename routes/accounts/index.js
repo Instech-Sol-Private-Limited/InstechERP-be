@@ -1,6 +1,7 @@
 // The Accounts department: its settings, its figures, and what needs attention.
 const express = require('express');
 const AccountsSetting = require('../../models/AccountsSetting');
+const CompanyLoan = require('../../models/CompanyLoan');
 const BdMoney = require('../../models/BdMoney');
 const Expense = require('../../models/Expense');
 const Invoice = require('../../models/Invoice');
@@ -15,6 +16,7 @@ const { protect } = require('../../middleware/auth');
 const { accountsOnly, fail, pick, route } = require('../../utils/accounts/access');
 const { SLABS, WITHHOLDING } = require('../../utils/accounts/rates');
 const { accountsWaitingFor } = require('../../utils/accounts/waiting');
+const { borrowedOf } = require('../../utils/accounts/borrowing');
 const { balances, unassigned } = require('../../utils/accounts/ledger');
 const { monthResult } = require('../../utils/accounts/closing');
 const { withPayments } = require('../../utils/accounts/invoices');
@@ -129,12 +131,16 @@ router.get('/overview', route(async (req) => {
   loans.forEach((l) => push(`Pay out the ${l.kind} for ${l.employeeName}`, 'Approved', '/accounts?tab=loans'));
   if (loose.length) push(`${loose.length} ${loose.length === 1 ? 'record is' : 'records are'} not linked to a bank account`, 'Say which account the money went through', '/accounts?tab=bank&view=unlinked');
 
-  const [asks, questions, corrected, connects] = await Promise.all([
+  const [borrowed, agreed, asks, questions, corrected, connects] = await Promise.all([
+    borrowedOf(owner),
+    CompanyLoan.find({ owner, status: 'approved' }).select('lender').lean(),
     DeskRequest.find({ owner, desk: 'accounts', $or: [{ status: 'with_staff' }, { status: 'with_employee', dueDate: { $nin: ['', null], $lt: today } }] }).populate('employee', 'employeeName').lean(),
     PayrollRequest.find({ owner, status: 'pending', stage: 'accounts' }).populate('employee', 'employeeName').lean(),
     AttendanceCorrection.countDocuments({ owner, status: 'approved', 'pay.state': 'waiting' }),
     BdMoney.find({ owner, kind: 'connects', status: 'sent' }).populate('by', 'name').sort('day').lean(),
   ]);
+  borrowed.filter((l) => l.dueOn && l.dueOn <= addDays(today, 7)).forEach((l) => push(`Loan payment to ${l.lender}`, l.plan === 'once' ? 'The whole loan is due' : `${l.currency} ${Math.min(l.instalment, l.left + (l.coming[0]?.interest || 0)).toLocaleString('en-US')}`, '/accounts?tab=loans&view=company', l.late, l.dueOn));
+  agreed.forEach((l) => push(`Loan from ${l.lender} is approved`, 'Say when the money comes in', '/accounts?tab=loans&view=company'));
   connects.forEach((c) => push(`Connects to log: ${c.profile}`, `$${c.amount}${c.card ? ` from ${c.card}` : ''}, bought by ${c.by?.name || 'BD'}`, '/accounts?tab=connects', c.day < addDays(today, -3), c.day));
   asks.filter((r) => r.employee).forEach((r) => push(`${r.employee.employeeName}: ${r.title}`, r.status === 'with_staff' ? 'Waiting for Accounts' : 'They have not answered yet', '/accounts?tab=asks', r.status === 'with_employee'));
   questions.filter((r) => r.employee).forEach((r) => push(`${r.employee.employeeName} asks about the ${monthName(r.month)} salary`, 'Check it and answer', '/dashboard/approvals'));

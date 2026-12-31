@@ -15,6 +15,7 @@ const monthCloseSchema = new mongoose.Schema(
     closedAt: { type: Date, default: null },
     comment: { type: String, trim: true, maxlength: 500, default: '' },
     result: { income: Number, expenses: Number, payroll: Number, profit: Number }, // PKR, as it was when it closed
+    sheet: { type: mongoose.Schema.Types.Mixed, default: null }, // the balance sheet, as it was when it closed
   },
   { timestamps: true },
 );

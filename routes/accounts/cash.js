@@ -103,6 +103,7 @@ router.post('/transfers', route(async (req) => {
 router.delete('/transfers/:id', route(async (req) => {
   const transfer = await MoneyTransfer.findOne({ _id: req.params.id, owner: req.companyOwnerId });
   if (!transfer) throw fail(404, 'Transfer not found.');
+  if (transfer.purpose) throw fail(409, transfer.purpose === 'loan' ? 'This belongs to a company loan. Change it there.' : 'This is owner money. Change it on the balance sheet page.');
   await assertOpen(req.companyOwnerId, transfer.date);
   await transfer.deleteOne();
   return null;

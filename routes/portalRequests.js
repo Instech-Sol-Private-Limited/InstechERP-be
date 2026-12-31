@@ -11,6 +11,7 @@ const Payroll = require('../models/Payroll');
 const PayrollRequest = require('../models/PayrollRequest');
 const PayrollRun = require('../models/PayrollRun');
 const { startApproval } = require('../utils/approvals');
+const { loansOf } = require('../utils/accounts/loans');
 const { settingsFor } = require('../utils/accounts/settings');
 const { isMonthKey, todayKey } = require('../utils/calendar');
 const { readCorrection, rulesFor, usedIn } = require('../utils/corrections');
@@ -31,12 +32,13 @@ async function payslips(req) {
 }
 
 router.get('/payslips', route(async (req) => {
-  const [rows, { company }] = await Promise.all([payslips(req), settingsFor(req.companyOwnerId)]);
+  const [rows, { company }, loans] = await Promise.all([payslips(req), settingsFor(req.companyOwnerId), loansOf(req.companyOwnerId, { employees: [req.user.employee] })]);
   const [corrections, coming] = await Promise.all([
     PayAdjustment.find({ ...mine(req), payroll: { $in: rows.map((r) => r._id) } }).select('payroll month side amount currency').lean(),
     PayAdjustment.find({ ...mine(req), settlement: null, payroll: { $nin: rows.map((r) => r._id) } }).select('month side amount currency').sort('createdAt').lean(),
   ]);
-  return { company, payslips: rows.map((r) => ({ ...r, corrections: corrections.filter((c) => String(c.payroll) === String(r._id)) })), coming };
+  const owed = loans.filter((l) => l.left > 0).map(({ _id, kind, amount, repaid, left, instalment, givenOn, startMonth }) => ({ _id, kind, amount, repaid, left, instalment, givenOn, startMonth }));
+  return { company, loans: owed, payslips: rows.map((r) => ({ ...r, corrections: corrections.filter((c) => String(c.payroll) === String(r._id)) })), coming };
 }));
 
 router.get('/requests', route(async (req) => {

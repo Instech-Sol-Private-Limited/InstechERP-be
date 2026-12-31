@@ -53,6 +53,8 @@ app.use('/api/hr', require('./routes/hr'));
 app.use('/api/accounts/invoices', require('./routes/accounts/invoices'));
 app.use('/api/accounts/bills', require('./routes/accounts/bills'));
 app.use('/api/accounts/cash', require('./routes/accounts/cash'));
+app.use('/api/accounts/balance', require('./routes/accounts/balance'));
+app.use('/api/accounts/borrowing', require('./routes/accounts/borrowing'));
 app.use('/api/accounts/loans', require('./routes/accounts/loans'));
 app.use('/api/accounts/settlements', require('./routes/accounts/settlements'));
 app.use('/api/accounts/taxes', require('./routes/accounts/taxes'));
