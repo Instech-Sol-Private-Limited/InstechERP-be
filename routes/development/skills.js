@@ -2,6 +2,7 @@
 const express = require('express');
 const DeveloperSkill = require('../../models/DeveloperSkill');
 const { protect } = require('../../middleware/auth');
+const { todayKey } = require('../../utils/calendar');
 const { developmentOnly, fail, myProjects, route, runsProjects, same } = require('../../utils/development/access');
 const { developersOf } = require('../../utils/development/team');
 
@@ -58,6 +59,7 @@ router.post('/:id/confirm', route(async (req) => {
   if (!skill || !people.some((p) => same(p._id, skill.employee))) throw fail(404, 'Skill not found.');
   if (same(skill.employee, req.user.employee)) throw fail(403, 'Somebody else confirms your skills.');
   skill.set({ confirmed: readLevel(req.body.level), confirmedBy: req.user._id });
+  if (skill.confirmed > 0) skill.confirmedOn ||= todayKey();
   await skill.save();
   return null;
 }));

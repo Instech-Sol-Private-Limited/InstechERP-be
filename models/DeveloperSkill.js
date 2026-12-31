@@ -12,6 +12,7 @@ const developerSkillSchema = new mongoose.Schema(
     level: { ...level, required: [true, 'Choose a level'] }, // what the developer says
     confirmed: { ...level, default: null }, // what their manager says
     confirmedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    confirmedOn: { type: String, default: null }, // the first time, which is when it gives points
   },
   { timestamps: true },
 );
