@@ -11,6 +11,7 @@ const TimeLog = require('../../models/TimeLog');
 const { protect } = require('../../middleware/auth');
 const { fail, findProject, followsProjects, noPasswords, pick, projectFilter, route, runsProjects, same, seesPrices } = require('../../utils/projects/access');
 const { projectNews } = require('../../utils/projects/events');
+const { inOrder } = require('../../utils/projects/order');
 const { COUNTED } = require('../../utils/projects/metrics');
 const { PLANS, checklistFor, choices, datedPlan } = require('../../utils/projects/plans');
 const { FINISHED, checkReady, keyOf, noteStage, planFor, updateProgress } = require('../../utils/projects/progress');
@@ -95,7 +96,7 @@ router.get('/:id', route(async (req) => {
   const plan = await planFor(req.companyOwnerId, project._id);
   await plan.populate('review.sentBy review.acceptedBy review.notes.by agreedBy timeline.by milestones.doneBy materials.doneBy checklist.doneBy', 'name');
   const [tasks, changes, updates, team, hours, others] = await Promise.all([
-    ProjectTask.find({ project: project._id }).populate('assignee', 'employeeName designation').sort('due createdAt').lean(),
+    ProjectTask.find({ project: project._id }).populate('assignee', 'employeeName designation').lean(),
     ChangeRequest.find({ project: project._id }).populate('createdBy decidedBy answeredBy', 'name').sort('-createdAt').lean(),
     ProjectUpdate.find({ project: project._id }).populate('by', 'name').sort('-day -createdAt').limit(60).lean(),
     ProjectAssignment.find({ project: project._id, status: 'active' }).select('employee roleTitle').populate('employee', 'employeeName status').lean(),
@@ -126,7 +127,7 @@ router.get('/:id', route(async (req) => {
     // Who this person can write to about the project.
     writes: { side: sideOf(req.user), aboveBd: sideOf(req.user) === 'bd_manager' && req.user.role !== 'bd_manager', projects: [{ _id: project._id, name: project.name, bd: !!project.bd && !same(project.bd, req.user), manager: project.projectManagers.length > 0 }], milestones: plan.milestones.filter((m) => !m.doneOn).map((m) => ({ _id: m._id, title: m.title })) },
     paymentWaits: paid, // which milestones the client pays for; never how much
-    tasks: tasks.map((t) => ({ ...t, hours: loggedOn[t._id] || 0 })),
+    tasks: tasks.sort(inOrder).map((t) => ({ ...t, hours: loggedOn[t._id] || 0 })),
     changes: changes.map(({ price, currency, ...c }) => ({ ...c, ...(prices && { price, currency }), canDecide: c.status === 'waiting' && hasFullAccess(req.user) })),
     updates,
     team: team.filter((a) => a.employee?.status === 'active').map((a) => ({ _id: a.employee._id, name: a.employee.employeeName, role: a.roleTitle })),

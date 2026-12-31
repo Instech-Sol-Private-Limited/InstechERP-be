@@ -58,6 +58,9 @@ const projectPlanSchema = new mongoose.Schema(
     // Before the project is delivered.
     checklist: [{ title, group: text(60), skipped: { type: Boolean, default: false }, ...finished }],
 
+    // How many cards a column of the scrum board should hold at most.
+    limits: { in_progress: { type: Number, default: null }, review: { type: Number, default: null } },
+
     deliveredOn: day,
     deliveredLate: { type: Boolean, default: null }, // null = there was no deadline
     acceptedOn: day,

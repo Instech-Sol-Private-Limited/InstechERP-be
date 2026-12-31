@@ -61,6 +61,7 @@ app.use('/api/delivery/tasks', require('./routes/delivery/tasks'));
 app.use('/api/delivery/changes', require('./routes/delivery/changes'));
 app.use('/api/delivery/import', require('./routes/delivery/import'));
 app.use('/api/delivery', require('./routes/delivery'));
+app.use('/api/development/board', require('./routes/development/board'));
 app.use('/api/development/reviews', require('./routes/development/reviews'));
 app.use('/api/development/bugs', require('./routes/development/bugs'));
 app.use('/api/development/testing', require('./routes/development/testing'));
