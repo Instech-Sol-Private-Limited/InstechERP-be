@@ -13,6 +13,7 @@ const paymentStageSchema = new mongoose.Schema(
     about: { type: String, trim: true, maxlength: 1000, default: '' },
     amount: { type: Number, required: [true, 'Enter the amount'], min: [0.01, 'Enter the amount'] },
     currency: { type: String, enum: ['USD', 'PKR'], default: 'USD' },
+    week: day, // the Monday of the week, for hours added from the time logs
     hours: { type: Number, min: 0, default: null }, // for hourly work
     milestone: { type: mongoose.Schema.Types.ObjectId, default: null }, // in the project's plan
     due: day, // only without a milestone; otherwise the milestone's date counts

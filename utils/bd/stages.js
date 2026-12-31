@@ -8,12 +8,13 @@ const { withPayments } = require('../accounts/invoices');
 const { addDays, todayKey } = require('../calendar');
 const { emitEvent } = require('../events');
 const { tellUsers } = require('../notify');
+const { linkTo: projectLink } = require('../projects/events');
 const { bdManagers } = require('./access');
 
-// Upwork gives a client 14 days to look at submitted work, and then holds the money for 5 more.
+// How long a client has to look at delivered work, and how long the platform then holds the money.
 // https://support.upwork.com/hc/en-us/articles/211063718
-const REVIEW_DAYS = 14;
-const HOLD_DAYS = 5;
+// https://help.fiverr.com/hc/en-us/articles/360010560178
+const RULES = { upwork: { review: 14, hold: 5 }, fiverr: { review: 8, hold: 14 } };
 const OTHER_DAYS = 7;
 const viaInvoice = (project) => project.platform === 'direct';
 
@@ -43,14 +44,14 @@ async function withStates(owner, stages) {
     const readyOn = milestone ? milestone.doneOn : s.readyOn || plan?.deliveredOn || null;
     const due = milestone ? milestone.due : s.due;
     const state = payment ? (payment.status === 'pending' ? 'clearing' : 'paid') : billed?.state === 'paid' ? 'paid' : requestedOn ? 'requested' : readyOn ? 'ready' : 'planned';
-    const expectedOn = state !== 'requested' ? null : billed ? billed.dueDate : addDays(requestedOn, project.platform === 'upwork' ? REVIEW_DAYS : OTHER_DAYS);
+    const expectedOn = state !== 'requested' ? null : billed ? billed.dueDate : addDays(requestedOn, RULES[project.platform]?.review || OTHER_DAYS);
     return [{
       ...s,
       project,
       milestone: milestone ? { _id: milestone._id, title: milestone.title, due: milestone.due, doneOn: milestone.doneOn } : null,
       requestedOn, readyOn, due, state, expectedOn,
       paidOn: payment ? keyOf(payment.date) : billed?.paidOn || null,
-      clearsOn: state === 'clearing' && project.platform === 'upwork' ? addDays(keyOf(payment.date), HOLD_DAYS) : null,
+      clearsOn: state === 'clearing' && RULES[project.platform] ? addDays(keyOf(payment.date), RULES[project.platform].hold) : null,
       invoice: billed ? { _id: billed._id, number: billed.number, state: billed.state, left: billed.left } : null,
       payment: payment || null,
       late: (state === 'requested' && expectedOn < today) || (state === 'planned' && !!due && due < today),
@@ -66,7 +67,7 @@ async function stagesOf(owner, projects) {
   return withStates(owner, rows);
 }
 
-const linkTo = (project) => `/bd?tab=payments&project=${project._id || project}`;
+const linkTo = (project) => projectLink(project, 'overview');
 // No amounts: automations can send these to anyone.
 const stageEvent = (what, stage, project, user) => emitEvent(`bd.payment.${what}`, {
   owner: stage.owner, actor: user?._id,
@@ -75,10 +76,10 @@ const stageEvent = (what, stage, project, user) => emitEvent(`bd.payment.${what}
   people: { bd: project.bd?._id || project.bd || null },
 });
 
-// Work that a payment waited for is done: tell whoever won the project, and the BD Managers, to ask for it now.
+// Work that a payment waited for is done: tell whoever won the project, and the BD Managers, to ask for it now. Says whether there was any.
 async function announceReady(owner, projectId, { milestone = null } = {}, user) {
   const stages = await PaymentStage.find({ owner, project: projectId, requestedOn: null, payment: null, readyOn: null, milestone }).lean();
-  if (!stages.length) return;
+  if (!stages.length) return false;
   const project = await Project.findById(projectId).select('name clientName bd').lean();
   await tellUsers(owner, [project.bd, ...(await bdManagers(owner))], {
     title: `Ask for the payment: ${project.name}`,
@@ -86,6 +87,7 @@ async function announceReady(owner, projectId, { milestone = null } = {}, user) 
     link: linkTo(project),
   });
   stages.forEach((s) => stageEvent('ready', s, project, user));
+  return true;
 }
 
 module.exports = { announceReady, byUrgency, keyOf, linkTo, stageEvent, stagesOf, viaInvoice, withStates };

@@ -8,27 +8,86 @@ const ProjectTask = require('../../models/ProjectTask');
 const ProjectUpdate = require('../../models/ProjectUpdate');
 const TimeLog = require('../../models/TimeLog');
 const { protect } = require('../../middleware/auth');
-const { fail, findProject, noPasswords, pick, projectFilter, projectsOnly, route, seesPrices } = require('../../utils/projects/access');
+const { fail, findProject, followsProjects, noPasswords, pick, projectFilter, route, runsProjects, same, seesPrices } = require('../../utils/projects/access');
 const { projectNews } = require('../../utils/projects/events');
 const { COUNTED } = require('../../utils/projects/metrics');
 const { PLANS, checklistFor, choices, datedPlan } = require('../../utils/projects/plans');
 const { FINISHED, checkReady, keyOf, noteStage, planFor, updateProgress } = require('../../utils/projects/progress');
 const { projectRows, slim } = require('../../utils/projects/rows');
+const { agreedPrice, askForReview, correctProject, createProject, makesProjects, reviewState, tellBd } = require('../../utils/projects/sheet');
 const { projectChanged } = require('../../utils/recordEvents');
-const { announceReady } = require('../../utils/bd/stages');
+const { bdPeople, mine, readPerson, runsBd, settingsFor, worksInBd } = require('../../utils/bd/access');
+const { weeksToAdd } = require('../../utils/bd/hours');
+const { FEES } = require('../../utils/bd/leads');
+const { announceReady, stagesOf } = require('../../utils/bd/stages');
+const Lead = require('../../models/Lead');
 const PaymentStage = require('../../models/PaymentStage');
+const User = require('../../models/User');
 const { addDays, isDateKey, todayKey } = require('../../utils/calendar');
 const { hasFullAccess } = require('../../utils/roles');
 
 const router = express.Router();
-router.use(protect, projectsOnly);
+const only = (test, message) => (req, res, next) => (test(req.user) ? next() : next(fail(403, message)));
+const makersOnly = only(makesProjects, 'Only BD, an admin or the Operations Manager can create projects.');
 
-router.get('/', route(async (req) => (await projectRows(await projectFilter(req))).map(slim)));
+// BD writes the project sheet until the project manager accepts it. After that BD follows along, and only ticks what
+// the client has sent.
+const BD_WRITES = [/^\/[^/]+\/(sheet|review)$/, /^\/[^/]+\/brief$/, /^\/[^/]+\/plan\/(milestones|materials)(\/|$)/];
+router.use(protect, only(followsProjects, 'Only project managers and BD can open projects.'), (req, res, next) => {
+  if (req.method === 'GET' || runsProjects(req.user) || (req.method === 'POST' && req.path === '/') || BD_WRITES.some((w) => w.test(req.path))) return next();
+  return next(fail(403, 'Only the project manager can do this.'));
+});
+const mayWriteSheet = (req, plan) => {
+  if (!runsProjects(req.user) && !['waiting', 'question'].includes(reviewState(plan))) throw fail(403, 'The project manager runs this project now. Ask them for the change.');
+};
+
+router.get('/', route(async (req) => {
+  const rows = (await projectRows(await projectFilter(req))).map(slim);
+  if (!worksInBd(req.user)) return rows;
+  const [stages, money] = await Promise.all([stagesOf(req.companyOwnerId, rows.map((p) => p._id)), Project.find({ _id: { $in: rows.map((p) => p._id) } }).select('type currency fixedAmount hourlyRate totalEarned').lean()]);
+  return rows.map((p) => {
+    const own = stages.filter((s) => same(s.project, p));
+    const sum = (state) => own.filter((s) => s.state === state).reduce((t, s) => t + s.amount, 0);
+    return { ...p, money: { ...money.find((m) => same(m, p)), ready: sum('ready'), requested: sum('requested') } };
+  });
+}));
+
+// What the form for a new project offers, filled in from the client it was won from.
+router.get('/new', makersOnly, route(async (req) => {
+  const owner = req.companyOwnerId;
+  const [managers, people, lead, settings] = await Promise.all([
+    User.find({ companyOwner: owner, role: 'project_manager', status: 'active' }).select('name').sort('name').lean(),
+    runsBd(req.user) ? bdPeople(owner) : [],
+    req.query.lead ? Lead.findOne({ _id: req.query.lead, ...mine(req, 'bd') }).lean() : null,
+    settingsFor(owner),
+  ]);
+  if (req.query.lead && !lead) throw fail(404, 'Client not found, or they are not yours.');
+  if (lead?.project) throw fail(409, 'This client already has a project.');
+  if (lead?.status === 'dead') throw fail(409, 'This lead is dead. Open it again first.');
+  // How long the plans take when there is no deadline yet is up to whoever fills in the dates.
+  return { today: todayKey(), managers, people, lead, fees: FEES, niches: settings.niches, plans: Object.entries(PLANS).map(([key, p]) => ({ key, label: p.label, milestones: p.milestones.map(({ title, at }) => ({ title, at })) })) };
+}));
+
+router.post('/', makersOnly, route(async (req) => {
+  const owner = req.companyOwnerId;
+  let lead = null;
+  if (req.body.lead) {
+    lead = await Lead.findOne({ _id: req.body.lead, ...mine(req, 'bd') });
+    if (!lead) throw fail(404, 'Client not found, or they are not yours.');
+    if (lead.project) throw fail(409, 'This client already has a project.');
+    if (lead.status === 'dead') throw fail(409, 'This lead is dead. Open it again first.');
+  }
+  // Admins make projects for the company, so nobody in BD has won it unless they say so.
+  const inBd = ['bd', 'bd_manager'].includes(req.user.role);
+  const bd = lead ? lead.bd : req.body.bd || inBd ? await readPerson(req, req.body.bd) : null;
+  const project = await createProject({ owner, user: req.user, body: req.body, lead, bd });
+  return { _id: project._id, name: project.name };
+}, 201));
 
 router.get('/:id', route(async (req) => {
   const project = await findProject(req);
   const plan = await planFor(req.companyOwnerId, project._id);
-  await plan.populate('agreedBy milestones.doneBy materials.doneBy checklist.doneBy', 'name');
+  await plan.populate('review.sentBy review.acceptedBy review.notes.by agreedBy milestones.doneBy materials.doneBy checklist.doneBy', 'name');
   const [tasks, changes, updates, team, hours, others] = await Promise.all([
     ProjectTask.find({ project: project._id }).populate('assignee', 'employeeName designation').sort('due createdAt').lean(),
     ChangeRequest.find({ project: project._id }).populate('createdBy decidedBy answeredBy', 'name').sort('-createdAt').lean(),
@@ -39,7 +98,20 @@ router.get('/:id', route(async (req) => {
   ]);
   const loggedOn = Object.fromEntries(hours.map((h) => [String(h._id), h.hours]));
   const prices = seesPrices(req.user);
+  const sells = worksInBd(req.user);
+  const runs = runsProjects(req.user);
+  const review = reviewState(plan);
   const paid = await PaymentStage.find({ project: project._id, milestone: { $ne: null } }).distinct('milestone');
+  // Only for whoever may see prices: a project manager gets none of this.
+  let money = null;
+  if (sells) {
+    const contract = await Project.findById(project._id).select('name type currency fixedAmount hourlyRate totalEarned').lean();
+    const [payments, agreed, weeks, people, { clientEmail }, managers] = await Promise.all([
+      stagesOf(req.companyOwnerId, [project._id]), agreedPrice(contract), weeksToAdd([contract]), runsBd(req.user) ? bdPeople(req.companyOwnerId) : [], Project.findById(project._id).select('clientEmail').lean(),
+      review && review !== 'accepted' ? User.find({ companyOwner: req.companyOwnerId, role: 'project_manager', status: 'active' }).select('name').sort('name').lean() : [],
+    ]);
+    money = { ...contract, agreed, payments, week: weeks[0] ? { ...weeks[0], project: undefined } : null, people, managers, clientEmail };
+  }
   return {
     today: todayKey(),
     project: { ...project, deadline: keyOf(project.deadline), startDate: keyOf(project.startDate) },
@@ -51,8 +123,61 @@ router.get('/:id', route(async (req) => {
     team: team.filter((a) => a.employee?.status === 'active').map((a) => ({ _id: a.employee._id, name: a.employee.employeeName, role: a.roleTitle })),
     hours: hours.reduce((s, h) => s + h.hours, 0),
     seesPrices: prices,
+    review,
+    money,
+    can: { run: runs, sheet: runs || ['waiting', 'question'].includes(review), correct: sells && ['waiting', 'question'].includes(review), materials: true },
     starters: { standard: choices, projects: others.filter((o) => o.project).map((o) => ({ key: o.project._id, label: o.project.name })) },
   };
+}));
+
+// ── The project sheet, from BD to the project manager ───────────────────────
+router.patch('/:id/sheet', only(worksInBd, 'Only BD can correct this.'), route(async (req) => {
+  const project = await findProject(req);
+  const review = reviewState(await planFor(req.companyOwnerId, project._id));
+  if (!review || review === 'accepted') throw fail(409, 'The project manager has accepted this project, so an admin or the Operations Manager changes it under Contract and payments.');
+  await correctProject({ owner: req.companyOwnerId, project, body: req.body });
+  return null;
+}));
+
+// `accept` starts the work, `ask` sends it back to BD with a question, `answer` sends it to the project manager again.
+router.post('/:id/review', route(async (req) => {
+  const owner = req.companyOwnerId;
+  const project = await findProject(req);
+  const plan = await planFor(owner, project._id);
+  const { what } = req.body;
+  const text = String(req.body.text || '').trim();
+  const state = reviewState(plan);
+  if (!state || state === 'accepted') throw fail(409, state ? 'This project is already accepted.' : 'There is nothing to review here.');
+  noPasswords(text);
+  if (what === 'answer') {
+    if (!worksInBd(req.user)) throw fail(403, 'BD answers this.');
+    if (state !== 'question') throw fail(409, 'There is no open question.');
+    if (!text) throw fail(400, 'Write your answer.');
+    plan.review.notes.push({ day: todayKey(), by: req.user._id, text });
+    plan.review.withBd = false;
+    await plan.save();
+    await askForReview(owner, project, `BD answered: ${text}`);
+    return null;
+  }
+  if (!runsProjects(req.user)) throw fail(403, 'The project manager reviews this.');
+  if (what === 'ask') {
+    if (!text) throw fail(400, 'Write your question.');
+    plan.review.notes.push({ day: todayKey(), by: req.user._id, text });
+    plan.review.withBd = true;
+    await plan.save();
+    // Whoever made it can answer when nobody in BD won it.
+    await tellBd(owner, project.bd ? project : { ...project, bd: plan.review.sentBy }, req.user, 'A question about the project', text);
+    return null;
+  }
+  if (what !== 'accept') throw fail(400, 'Choose what to do.');
+  if (!project.projectManagers.length) throw fail(409, 'Choose a project manager first.');
+  plan.set({ 'review.acceptedOn': todayKey(), 'review.acceptedBy': req.user._id, 'review.withBd': false });
+  // The client agreed to it when they hired us, so what is included is fixed from here on.
+  if (!plan.agreedOn && plan.brief.overview && plan.brief.included.length) plan.set({ agreedOn: todayKey(), agreedBy: req.user._id });
+  await plan.save();
+  if (plan.agreedOn) projectNews('brief.agreed', project, owner, req.user, 'brief');
+  await tellBd(owner, project, req.user, 'The project is accepted', 'The work can start. You are told when a milestone is reached.');
+  return null;
 }));
 
 // Stage and health. The price, the deadline and the status stay with whoever manages the contract.
@@ -73,6 +198,7 @@ const lines = (list) => (Array.isArray(list) ? list : []).map((l) => String(l).t
 router.put('/:id/brief', route(async (req) => {
   const project = await findProject(req);
   const plan = await planFor(req.companyOwnerId, project._id);
+  mayWriteSheet(req, plan);
   const brief = pick(req.body, ['overview', 'design', 'notes', 'technology', 'website', 'channel', 'access', 'lockDate', 'links']);
   noPasswords(...Object.values(brief).filter((v) => typeof v === 'string'));
   if (brief.lockDate === '') brief.lockDate = null;
@@ -111,7 +237,8 @@ router.post('/:id/plan/start', route(async (req) => {
   if (!isDateKey(start) || !isDateKey(end)) throw fail(400, 'Choose when the work starts and ends.');
   if (end < start) throw fail(400, 'The end cannot be before the start.');
   const plan = await planFor(req.companyOwnerId, project._id);
-  if (plan.milestones.some((m) => !m.fromSale)) throw fail(409, 'This project already has a plan.');
+  // Milestones that BD agreed with the client stay, and the usual ones come around them, once.
+  if (plan.milestones.length && (await ProjectTask.exists({ project: project._id, milestone: { $ne: null } }))) throw fail(409, 'This project already has a plan.');
 
   let milestones;
   let checklist;
@@ -130,7 +257,6 @@ router.post('/:id/plan/start', route(async (req) => {
     milestones = sorted.map((m) => ({ title: m.title, due: scale ? addDays(start, Math.round(span(first, m.planned) * scale)) : end, tasks: tasks.filter((t) => String(t.milestone) === String(m._id)).map(({ title, details, work, estimateHours, priority }) => ({ title, details, work, estimateHours, priority })) }));
     checklist = old.checklist.map((c) => ({ title: c.title, group: c.group }));
   }
-  // Milestones from the handover stay, because the payments wait for them.
   const kept = plan.milestones.length;
   plan.milestones.push(...milestones.map((m) => ({ title: m.title, due: m.due, planned: m.due })));
   if (!plan.checklist.length) plan.checklist = checklist;
@@ -150,6 +276,7 @@ async function openList(req) {
   const plan = await planFor(req.companyOwnerId, project._id);
   const item = req.params.item && plan[list].id(req.params.item);
   if (req.params.item && !item) throw fail(404, 'This is no longer on the list. Refresh and look again.');
+  if (list === 'milestones') mayWriteSheet(req, plan);
   const values = pick(req.body, LISTS[list]);
   for (const key of ['due', 'startOn', 'revisedOn']) if (values[key] === '') values[key] = null;
   noPasswords(values.title, values.note, values.response, values.blocker);
@@ -168,6 +295,8 @@ router.post('/:id/plan/:list', route(async (req) => {
 // `done: true` finishes an item, `false` opens it again.
 router.patch('/:id/plan/:list/:item', route(async (req) => {
   const { list, project, plan, item, values } = await openList(req);
+  if (list === 'milestones' && req.body.done !== undefined && !runsProjects(req.user)) throw fail(403, 'The project manager ticks a milestone when it is reached.');
+  const { due, blocker } = item;
   item.set(values);
   // Until the brief is agreed the dates are still a draft.
   if (list === 'milestones' && values.due && !plan.agreedOn) item.planned = values.due;
@@ -177,7 +306,12 @@ router.patch('/:id/plan/:list/:item', route(async (req) => {
   if (done === false) item.set({ doneOn: null, doneBy: null });
   await plan.save();
   if (finishing && list === 'milestones') projectNews('milestone.done', project, req.companyOwnerId, req.user, 'plan', { milestone: item.title, due: item.due });
-  if (finishing && list === 'milestones') await announceReady(req.companyOwnerId, project._id, { milestone: item._id }, req.user);
+  if (list === 'milestones') {
+    const tell = (title, message) => tellBd(req.companyOwnerId, project, req.user, title, message);
+    if (finishing && !(await announceReady(req.companyOwnerId, project._id, { milestone: item._id }, req.user))) await tell('Milestone reached', item.title);
+    if (item.blocker && item.blocker !== blocker) await tell('Held up', `${item.title}: ${item.blocker}`);
+    if (item.due !== due && reviewState(plan) === 'accepted') await tell('New date', `${item.title} is now planned for ${item.due}, before that ${due}.`);
+  }
   if (finishing && list === 'materials') projectNews('material.received', project, req.companyOwnerId, req.user, 'brief', { material: item.title });
   return null;
 }));
@@ -232,6 +366,7 @@ router.post('/:id/updates', route(async (req) => {
   const project = await Project.findByIdAndUpdate(before._id, { healthStatus: update.health }, { new: true });
   projectChanged(before, project, { owner: req.companyOwnerId, actor: req.user._id });
   projectNews('update.sent', project, req.companyOwnerId, req.user, 'updates');
+  await tellBd(req.companyOwnerId, before, req.user, 'Client update ready', data.summary || '', 'updates');
   return null;
 }, 201));
 

@@ -1,13 +1,12 @@
 // What clients are asked for, and when. BD asks, the client pays, Accounts confirms that the money is there.
 const express = require('express');
-const ChangeRequest = require('../../models/ChangeRequest');
 const Invoice = require('../../models/Invoice');
 const Payment = require('../../models/Payment');
 const PaymentStage = require('../../models/PaymentStage');
 const Project = require('../../models/Project');
 const ProjectPlan = require('../../models/ProjectPlan');
 const { protect } = require('../../middleware/auth');
-const { fail, paymentsOnly, pick, projectsFor, readDay, route, runsAccounts, runsBd, same, worksInBd } = require('../../utils/bd/access');
+const { fail, paymentsOnly, pick, projectsFor, readDay, route, runsAccounts, worksInBd } = require('../../utils/bd/access');
 const { byUrgency, stageEvent, stagesOf, viaInvoice, withStates } = require('../../utils/bd/stages');
 const { assertOpen } = require('../../utils/accounts/periods');
 const { settingsFor: accountsSettings } = require('../../utils/accounts/settings');
@@ -15,6 +14,7 @@ const { addDays, todayKey } = require('../../utils/calendar');
 const { getCurrencySetting } = require('../../utils/currency');
 const { tellDesk } = require('../../utils/notify');
 const { recalcProjectFinancials } = require('../../utils/projectOps');
+const { agreedPrice } = require('../../utils/projects/sheet');
 
 const router = express.Router();
 router.use(protect, paymentsOnly);
@@ -37,36 +37,22 @@ async function find(req, ...states) {
   return { stage, project, now };
 }
 
-router.get('/', route(async (req) => {
-  const projects = await Project.find(await projectsFor(req)).select('name clientName platform type currency fixedAmount hourlyRate totalEarned bd status').populate('bd', 'name').sort('-createdAt').lean();
-  const [stages, plans] = await Promise.all([
-    stagesOf(req.companyOwnerId, projects.map((p) => p._id)),
-    ProjectPlan.find({ project: { $in: projects.map((p) => p._id) } }).select('project milestones').lean(),
-  ]);
-  return {
-    today: todayKey(),
-    canAsk: worksInBd(req.user),
-    canConfirm: runsAccounts(req.user),
-    manages: runsBd(req.user),
-    projects: projects.map((p) => ({ ...p, milestones: (plans.find((x) => same(x.project, p._id))?.milestones || []).map(({ _id, title, due, doneOn }) => ({ _id, title, due, doneOn })) })),
-    stages: stages.sort(byUrgency),
-  };
+// For Accounts. BD sees the payments inside each project (routes/delivery/projects.js).
+router.get('/', accountsWork, route(async (req) => {
+  const projects = await Project.find(await projectsFor(req)).distinct('_id');
+  return { today: todayKey(), stages: (await stagesOf(req.companyOwnerId, projects)).sort(byUrgency) };
 }));
 
 async function read(req, stage, project) {
   const data = pick(req.body, ['title', 'about', 'amount', 'hours', 'milestone']);
   if (data.hours === '') data.hours = null;
   if (data.milestone === '') data.milestone = null;
-  if (req.body.due !== undefined) data.due = readDay(req.body.due);
+  for (const key of ['due', 'week']) if (req.body[key] !== undefined) data[key] = readDay(req.body[key]);
   if (data.milestone && !(await ProjectPlan.exists({ project: project._id, 'milestones._id': data.milestone }))) throw fail(400, 'Choose a milestone from the list.');
   stage.set({ ...data, currency: project.currency });
   // Together the payments of a fixed price cannot be more than the price and the changes that were agreed.
   if (project.type === 'fixed' && project.fixedAmount) {
-    const [others, changes] = await Promise.all([
-      PaymentStage.find({ project: project._id, _id: { $ne: stage._id } }).select('amount').lean(),
-      ChangeRequest.find({ project: project._id, status: 'accepted', currency: project.currency }).select('price').lean(),
-    ]);
-    const limit = project.fixedAmount + changes.reduce((s, c) => s + (c.price || 0), 0);
+    const [others, limit] = await Promise.all([PaymentStage.find({ project: project._id, _id: { $ne: stage._id } }).select('amount').lean(), agreedPrice(project)]);
     const sum = others.reduce((s, o) => s + o.amount, 0) + Number(stage.amount || 0);
     if (sum > limit + 0.005) throw fail(400, `The payments would add up to ${Math.round(sum * 100) / 100}, but the agreed price is ${limit} ${project.currency}. Change the price first.`);
   }

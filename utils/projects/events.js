@@ -19,4 +19,4 @@ const projectNews = (what, project, owner, user, view, extra) => emitEvent(`pm.$
 const describeChange = (change, project) => ({ record: { kind: 'change', id: change._id, label: change.title, link: linkTo(project, 'changes') }, data: { project: project.name, hours: change.hours, extraDays: change.extraDays }, people: { projectManagers: managersOf(project), requester: change.createdBy } });
 const changeEvent = (what, change, project, user) => emitEvent(`pm.change.${what}`, { owner: change.owner, actor: user?._id, ...describeChange(change, project) });
 
-module.exports = { changeEvent, describeProject, describeTask, projectNews, taskEvent };
+module.exports = { changeEvent, describeProject, describeTask, linkTo, projectNews, taskEvent };

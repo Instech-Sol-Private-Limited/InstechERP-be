@@ -29,9 +29,18 @@ const projectPlanSchema = new mongoose.Schema(
     agreedOn: day,
     agreedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 
+    // BD makes the project, the project manager accepts it. `withBd` = a question was asked, and BD answers next.
+    review: {
+      sentOn: day,
+      sentBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      withBd: { type: Boolean, default: false },
+      acceptedOn: day,
+      acceptedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      notes: [{ _id: false, day, by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, text: { type: String, required: [true, 'Write your question or answer'], trim: true, maxlength: 2000 } }],
+    },
+
     // `planned` is the date that was agreed. `due` can move, but lateness is measured against `planned`.
-    // `fromSale` ones came with the handover from BD, and each has a payment behind it.
-    milestones: [{ title, startOn: day, due: { ...day, required: [true, 'Choose a date'] }, planned: day, revisedOn: day, blocker: text(300), note: text(500), fromSale: { type: Boolean, default: false }, ...finished }],
+    milestones: [{ title, startOn: day, due: { ...day, required: [true, 'Choose a date'] }, planned: day, revisedOn: day, blocker: text(300), note: text(500), ...finished }],
     // What the client still has to give.
     materials: [{ title, due: day, note: text(500), ...finished }],
     risks: [{ title, likelihood: { type: String, enum: LEVELS, default: 'medium' }, impact: { type: String, enum: LEVELS, default: 'medium' }, response: text(500), ...finished }],

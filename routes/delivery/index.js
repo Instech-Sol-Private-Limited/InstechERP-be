@@ -12,7 +12,6 @@ const { protect } = require('../../middleware/auth');
 const { fail, projectFilter, projectsOnly, route } = require('../../utils/projects/access');
 const { FIGURES, deliveryFigures } = require('../../utils/projects/metrics');
 const { projectRows, slim } = require('../../utils/projects/rows');
-const { milestoneTracker } = require('../../utils/projects/milestones');
 const { projectsWaitingFor } = require('../../utils/projects/waiting');
 const { workload } = require('../../utils/projects/workload');
 const { mayApprove } = require('../../utils/projects/timeLogs');
@@ -21,8 +20,6 @@ const { hasFullAccess } = require('../../utils/roles');
 
 const router = express.Router();
 router.use(protect, projectsOnly);
-
-router.get('/milestones', route(async (req) => ({ today: todayKey(), projects: await milestoneTracker(await projectFilter(req)) })));
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -40,10 +37,11 @@ router.get('/overview', route(async (req) => {
   const toApprove = logs.filter((l) => mayApprove(req.user, l)).length;
 
   const items = [];
-  const push = (title, detail, href, { late = false, day = null } = {}) => items.push({ title, detail, href, late, day });
+  const push = (title, detail, href, { late = false, day = null, first = false } = {}) => items.push({ title, detail, href, late, day, first });
   const page = (p, view) => `/delivery?tab=projects&open=${p._id}&view=${view}`;
   waiting.forEach((w) => push(`Scope change: ${w.title}`, w.by ? `Asked by ${w.by}, waiting for your answer` : 'Waiting for your answer', w.href));
   for (const p of rows) {
+    if (p.review === 'waiting') push(p.projectManagers.length ? `Review the project: ${p.name}` : `Choose a project manager: ${p.name}`, `${p.clientName || 'New client'}, made by ${p.bd?.name || 'an admin'}`, page(p, 'overview'), { day: p.plan.review.sentOn, first: true });
     if (p.late) push(`${p.name} is past its deadline`, `${p.completionPercent}% done`, page(p, 'tasks'), { late: true, day: p.deadline });
     p.tasks.filter((t) => t.blocked).forEach((t) => push(`Blocked: ${t.title}`, `${p.name}. ${t.blocked}`, page(p, 'tasks')));
     const checks = p.tasks.filter((t) => t.status === 'review');
@@ -75,7 +73,8 @@ router.get('/overview', route(async (req) => {
     },
     // The ones whose deadline comes first, without a deadline last.
     projects: running.sort((a, b) => (a.deadline || '9999').localeCompare(b.deadline || '9999')).slice(0, 8).map(slim),
-    items: items.sort((a, b) => b.late - a.late),
+    // New projects come first, because nobody works on them until they are reviewed.
+    items: items.sort((a, b) => b.first - a.first || b.late - a.late),
   };
 }));
 
