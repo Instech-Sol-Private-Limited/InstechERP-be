@@ -25,6 +25,7 @@ app.use('/api/mail', require('./routes/mail'));
 app.use('/api/bd/import', require('./routes/bd/import'));
 app.use('/api/bd/connects', require('./routes/bd/connects'));
 app.use('/api/soldiers', require('./routes/soldiers'));
+app.use('/api/documents', require('./routes/documents'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

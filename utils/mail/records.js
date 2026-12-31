@@ -124,4 +124,4 @@ async function fill(req, template, id) {
   return { to: record?.to ? [{ name: record.name || '', address: record.to }] : [], subject: put(template.subject, String), html: put(template.html, escapeHtml), missing: [...missing] };
 }
 
-module.exports = { KINDS, checkTokens, companyFor, fieldsOf, fill, kindsFor, mayUse, unfilled };
+module.exports = { KINDS, checkTokens, companyFor, day, employeeFilter, fieldsOf, fill, firstName, kindsFor, mayUse, money, seesAll, unfilled, words };
