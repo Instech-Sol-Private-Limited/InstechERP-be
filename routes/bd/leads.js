@@ -1,15 +1,13 @@
-// Clients who answered, until their project is handed over or the lead is dead.
+// Clients who answered, until they are won or dead.
 const express = require('express');
 const Lead = require('../../models/Lead');
 const Project = require('../../models/Project');
 const Proposal = require('../../models/Proposal');
-const User = require('../../models/User');
 const { protect } = require('../../middleware/auth');
-const { bdManagers, bdOnly, bdPeople, companyMembers, fail, managersOnly, mine, noPasswords, pick, readDay, readPerson, route, runsBd, settingsFor } = require('../../utils/bd/access');
-const { FEES, handOver, leadEvent } = require('../../utils/bd/leads');
+const { bdOnly, bdPeople, companyMembers, fail, managersOnly, mine, noPasswords, pick, readDay, readPerson, route, runsBd, settingsFor } = require('../../utils/bd/access');
+const { leadEvent, linkProject } = require('../../utils/bd/leads');
 const { addDays, todayKey } = require('../../utils/calendar');
 const { readLink } = require('../../utils/links');
-const { tellUsers } = require('../../utils/notify');
 
 const router = express.Router();
 router.use(protect, bdOnly);
@@ -37,14 +35,13 @@ const mustBeOpen = (lead) => {
 router.get('/', route(async (req) => {
   const manages = runsBd(req.user);
   const settings = await settingsFor(req.companyOwnerId);
-  const [leads, people, managers, projects] = await Promise.all([
+  const [leads, people, projects] = await Promise.all([
     Lead.find(mine(req, 'bd')).populate('bd notes.by', 'name').populate('project', 'name').sort('-repliedOn -createdAt').lean(),
     manages ? bdPeople(req.companyOwnerId) : [],
-    manages ? User.find({ companyOwner: req.companyOwnerId, role: 'project_manager', status: 'active' }).select('name').sort('name').lean() : [],
-    manages ? Project.find({ user: { $in: await companyMembers(req.companyOwnerId) } }).select('name clientName').sort('name').lean() : [],
+    Project.find({ user: { $in: await companyMembers(req.companyOwnerId) }, ...(!manages && { bd: { $in: [null, req.user._id] } }) }).select('name clientName').sort('name').lean(),
   ]);
-  const taken = new Set(leads.map((l) => String(l.project?._id || '')));
-  return { today: todayKey(), manages, people, managers, fees: FEES, projects: projects.filter((p) => !taken.has(String(p._id))), profiles: settings.profiles, niches: settings.niches, followUpDays: settings.followUpDays, leads };
+  const taken = new Set((await Lead.find({ owner: req.companyOwnerId, project: { $ne: null } }).distinct('project')).map(String));
+  return { today: todayKey(), manages, people, projects: projects.filter((p) => !taken.has(String(p._id))), profiles: settings.profiles, niches: settings.niches, followUpDays: settings.followUpDays, leads };
 }));
 
 // For clients who came without a proposal: an invite, a direct message, somebody who comes back.
@@ -88,22 +85,6 @@ router.post('/:id/notes', route(async (req) => {
   return null;
 }, 201));
 
-router.post('/:id/won', route(async (req) => {
-  const lead = await find(req);
-  mustBeOpen(lead);
-  const value = Number(req.body.value);
-  if (!(value > 0)) throw fail(400, 'Enter what the project is worth.');
-  lead.set({ status: 'won', value, currency: req.body.currency || lead.currency, closedOn: todayKey(), lastContactOn: todayKey(), followUpOn: null });
-  if (String(req.body.note || '').trim()) {
-    noPasswords(req.body.note);
-    lead.notes.push({ day: todayKey(), by: req.user._id, text: req.body.note });
-  }
-  await lead.save();
-  leadEvent('won', lead, req.user);
-  if (!runsBd(req.user)) await tellUsers(req.companyOwnerId, await bdManagers(req.companyOwnerId), { title: `${lead.clientName} said yes`, message: `Won by ${req.user.name}. Hand the project over, so the work can start.`, link: `/bd?tab=leads&open=${lead._id}` });
-  return null;
-}));
-
 router.post('/:id/dead', route(async (req) => {
   const lead = await find(req);
   mustBeOpen(lead);
@@ -121,19 +102,20 @@ router.post('/:id/dead', route(async (req) => {
 router.post('/:id/reopen', route(async (req) => {
   const lead = await find(req);
   if (Lead.OPEN.includes(lead.status)) throw fail(409, 'This lead is open.');
-  if (lead.project) throw fail(409, 'The project has already been handed over.');
+  if (lead.project) throw fail(409, 'This client already has a project.');
   const { followUpDays } = await settingsFor(req.companyOwnerId);
   lead.set({ status: 'engaging', lostWhy: '', closedOn: null, followUpOn: addDays(todayKey(), followUpDays) });
   await lead.save();
   return null;
 }));
 
-router.post('/:id/handover', managersOnly, route(async (req) => {
+// Won, and the project is already in the ERP. Otherwise the project sheet makes it (routes/delivery/projects.js).
+router.post('/:id/link', route(async (req) => {
   const lead = await find(req);
-  if (lead.project) throw fail(409, 'This client has already been handed over.');
-  if (lead.status !== 'won') throw fail(409, 'Mark the client as won first.');
-  const project = await handOver(lead, req.body, req.user);
-  return { _id: project._id, name: project.name };
+  if (lead.project) throw fail(409, 'This client already has a project.');
+  if (lead.status === 'dead') throw fail(409, 'This lead is dead. Open it again first.');
+  const project = await linkProject(lead, req.body.project, req.user);
+  return { _id: project._id };
 }, 201));
 
 router.delete('/:id', managersOnly, route(async (req) => {

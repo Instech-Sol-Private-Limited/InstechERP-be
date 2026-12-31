@@ -10,7 +10,6 @@ const { bdOnly, bdPeople, companyMembers, fail, finalSay, managersOnly, mine, pa
 const { FIGURES, incentives, monthFigures } = require('../../utils/bd/metrics');
 const { stagesOf } = require('../../utils/bd/stages');
 const { todoFor } = require('../../utils/bd/today');
-const { milestoneTracker } = require('../../utils/projects/milestones');
 const { addMonths, isMonthKey, todayKey } = require('../../utils/calendar');
 const { getCurrencySetting, toUSD } = require('../../utils/currency');
 const { hasFullAccess } = require('../../utils/roles');
@@ -26,7 +25,7 @@ router.get('/count', route(async (req) => {
     todoFor(req),
     runsAccounts(req.user) ? Project.find(await projectsFor(req)).distinct('_id').then((ids) => stagesOf(req.companyOwnerId, ids)).then((s) => s.filter((x) => x.state === 'clearing').length) : 0,
   ]);
-  return { today: todo.items.filter((i) => !i.waits).length, confirm };
+  return { today: todo.items.length, confirm };
 }));
 
 router.get('/today', bdOnly, route(async (req) => {
@@ -50,19 +49,6 @@ router.get('/today', bdOnly, route(async (req) => {
     team: people.filter((p) => p.role === 'bd').map((p) => ({ _id: p._id, name: p.name, sent: sentToday.filter((x) => same(x.by, p)).length })),
     // The next payments, by the date their work should be finished.
     next: stages.filter((s) => s.state === 'planned').sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9'))).slice(0, 5),
-  };
-}));
-
-router.get('/projects', bdOnly, route(async (req) => {
-  const filter = await projectsFor(req);
-  const [rows, money] = await Promise.all([milestoneTracker(filter), Project.find(filter).select('type currency fixedAmount hourlyRate totalEarned bd').populate('bd', 'name').lean()]);
-  const [stages, people] = await Promise.all([stagesOf(req.companyOwnerId, rows.map((p) => p._id)), runsBd(req.user) ? bdPeople(req.companyOwnerId) : []]);
-  return {
-    today: todayKey(), manages: runsBd(req.user), people,
-    projects: rows.map((p) => {
-      const own = stages.filter((s) => same(s.project, p._id));
-      return { ...p, ...money.find((m) => same(m, p)), milestones: p.milestones.map((m) => { const s = own.find((x) => same(x.milestone, m._id)); return { ...m, payment: s ? { amount: s.amount, currency: s.currency, state: s.state } : null }; }) };
-    }),
   };
 }));
 

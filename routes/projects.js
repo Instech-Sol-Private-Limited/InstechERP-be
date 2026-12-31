@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const { body, validationResult } = require('express-validator');
 const Project = require('../models/Project');
 const Payment = require('../models/Payment');
 const Expense = require('../models/Expense');
@@ -21,8 +20,9 @@ const ProjectTask = require('../models/ProjectTask');
 const ProjectUpdate = require('../models/ProjectUpdate');
 const DEVELOPMENT = ['CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechSheet', 'TechNote'].map((name) => require(`../models/${name}`));
 const { noteStage } = require('../utils/projects/progress');
+const { askForReview, reviewState } = require('../utils/projects/sheet');
 const { assertOpen } = require('../utils/accounts/periods');
-const { projectCreated, projectChanged } = require('../utils/recordEvents');
+const { projectChanged } = require('../utils/recordEvents');
 
 router.use(protect);
 router.use(restrictTo('superadmin', 'admin', 'accountant'), requirePermission('projects'));
@@ -238,45 +238,7 @@ router.get('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-router.post('/', canManage, [
-  body('name').trim().notEmpty().withMessage('Project name is required'),
-  body('platform').isIn(['upwork', 'fiverr', 'direct', 'other']).withMessage('Invalid platform'),
-  body('type').isIn(['hourly', 'fixed']).withMessage('Type must be hourly or fixed'),
-  body('hourlyRate').optional().isFloat({ min: 0 }),
-  body('fixedAmount').optional().isFloat({ min: 0 }),
-  body('serviceFeePercent').optional().isFloat({ min: 0, max: 100 }),
-  body('taxPercent').optional().isFloat({ min: 0, max: 100 }),
-  body('priority').optional().isIn(['low', 'medium', 'high', 'urgent']),
-], async (req, res, next) => {
-  try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
-
-    const { name, description, platform, type, hourlyRate, fixedAmount, currency, clientName, clientEmail, priority, serviceFeePercent, taxPercent, deadline, tags, startDate, status, projectManagers, deliveryStage, healthStatus, completionPercent } = req.body;
-    const projectCurrency = normalizeCurrency(currency, ['upwork','fiverr'].includes(platform) ? 'USD' : 'PKR');
-    if (type === 'hourly' && !hourlyRate) return res.status(400).json({ success: false, message: 'Hourly rate is required for hourly projects.' });
-    if (type === 'fixed' && !fixedAmount) return res.status(400).json({ success: false, message: 'Fixed amount is required for fixed-price projects.' });
-
-    const managers = Array.isArray(projectManagers) ? projectManagers : [];
-    const validManagers = managers.length
-      ? await User.find({ _id: { $in: managers }, role: 'project_manager', companyOwner: req.companyOwnerId }).select('_id').lean()
-      : [];
-
-    const project = await Project.create({
-      user: req.user._id,
-      name, description, platform, currency: projectCurrency, type,
-      hourlyRate: type === 'hourly' ? hourlyRate : null,
-      fixedAmount: type === 'fixed' ? fixedAmount : null,
-      clientName, clientEmail, priority, serviceFeePercent, taxPercent, deadline, tags, startDate, status,
-      projectManagers: validManagers.map((m) => m._id),
-      deliveryStage, healthStatus, completionPercent,
-    });
-
-    projectCreated(project, { owner: req.companyOwnerId, actor: req.user._id });
-    res.status(201).json({ success: true, data: project });
-  } catch (err) { next(err); }
-});
-
+// New projects are made in routes/delivery/projects.js.
 router.patch('/:id', canManage, async (req, res, next) => {
   try {
     const allowed = ['name', 'description', 'platform', 'clientName', 'clientEmail', 'priority', 'serviceFeePercent', 'taxPercent', 'deadline', 'tags', 'status', 'hourlyRate', 'fixedAmount', 'currency', 'endDate', 'projectManagers', 'deliveryStage', 'healthStatus', 'completionPercent'];
@@ -290,7 +252,7 @@ router.patch('/:id', canManage, async (req, res, next) => {
 
     // With tasks, progress is worked out from them.
     if (updates.completionPercent !== undefined && (await ProjectTask.exists({ project: req.params.id }))) delete updates.completionPercent;
-    const before = await Project.findOne({ _id: req.params.id, ...(await projectFilter(req)) }).select('status deliveryStage healthStatus').lean();
+    const before = await Project.findOne({ _id: req.params.id, ...(await projectFilter(req)) }).select('status deliveryStage healthStatus projectManagers').lean();
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id, ...(await projectFilter(req)) },
       updates,
@@ -300,6 +262,9 @@ router.patch('/:id', canManage, async (req, res, next) => {
     if (!project) return res.status(404).json({ success: false, message: 'Project not found.' });
     await noteStage(req.companyOwnerId, before, project);
     projectChanged(before, project, { owner: req.companyOwnerId, actor: req.user._id });
+    // A new project manager still has to look at what BD made.
+    const added = project.projectManagers.filter((m) => !before.projectManagers.some((id) => String(id) === String(m._id)));
+    if (added.length && reviewState(await ProjectPlan.findOne({ project: project._id }).select('review').lean()) === 'waiting') await askForReview(req.companyOwnerId, { ...project.toObject(), projectManagers: added }, 'Check the brief and the milestones, then accept it or ask a question.');
     if (['currency', 'serviceFeePercent', 'taxPercent', 'hourlyRate', 'fixedAmount'].some((field) => updates[field] !== undefined)) {
       await recalcProjectFinancials(project._id, req.companyOwnerId);
     }

@@ -5,10 +5,10 @@ const ProjectPlan = require('../../models/ProjectPlan');
 const { linkTo, withStates } = require('../../utils/bd/stages');
 
 const text = (key, label) => ({ key, label, type: 'text' });
-const page = (tab) => ({ about: 'none', link: `/bd?tab=${tab}`, portalLink: `/bd?tab=${tab}`, roleLinks: { hr: '', accountant: tab === 'payments' ? '/accounts?tab=clients' : '', project_manager: '' } });
+const page = (link, roleLinks) => ({ about: 'none', link, portalLink: link, roleLinks: { hr: '', accountant: '', project_manager: '', ...roleLinks } });
 const BD = { key: 'bd', label: 'The BD whose client it is' };
-const LEAD = { ...page('leads'), group: 'Clients and leads', recordLabel: 'Client', people: [BD], fields: [text('niche', 'Niche'), text('country', 'Country'), text('profile', 'Profile')] };
-const PAYMENT = { ...page('payments'), group: 'Client payments', recordLabel: 'Payment', people: [BD], fields: [text('project', 'Project'), text('clientName', 'Client')] };
+const LEAD = { ...page('/bd?tab=leads'), group: 'Clients and leads', recordLabel: 'Client', people: [BD], fields: [text('niche', 'Niche'), text('country', 'Country'), text('profile', 'Profile')] };
+const PAYMENT = { ...page('/delivery?tab=projects', { accountant: '/accounts?tab=clients', project_manager: '/delivery?tab=projects' }), group: 'Client payments', recordLabel: 'Payment', people: [BD], fields: [text('project', 'Project'), text('clientName', 'Client')] };
 
 module.exports = {
   triggers: [

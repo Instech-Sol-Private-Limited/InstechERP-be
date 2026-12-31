@@ -6,10 +6,11 @@ const Project = require('../../models/Project');
 const { addDays, todayKey } = require('../calendar');
 const { SAFE_FIELDS } = require('./access');
 const { FINISHED, keyOf } = require('./progress');
+const { reviewState } = require('./sheet');
 
 async function projectRows(filter) {
   const today = todayKey();
-  const projects = await Project.find(filter).select(SAFE_FIELDS).populate('projectManagers', 'name').sort('-createdAt').lean();
+  const projects = await Project.find(filter).select(SAFE_FIELDS).populate('projectManagers bd', 'name').sort('-createdAt').lean();
   const ids = projects.map((p) => p._id);
   const [plans, tasks, updates] = await Promise.all([
     ProjectPlan.find({ project: { $in: ids } }).lean(),
@@ -29,6 +30,7 @@ async function projectRows(filter) {
       deadline,
       late: p.status === 'active' && !delivered && !!deadline && deadline < today,
       delivered,
+      review: reviewState(plan),
       planned: !!plan?.milestones.length,
       open: open.length,
       overdue: open.filter((t) => t.due && t.due < today && t.status !== 'review').length,

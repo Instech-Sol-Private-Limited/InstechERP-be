@@ -8,7 +8,7 @@ const { fail, runsHr } = require('../hr/access');
 const { runsAccounts } = require('../accounts/access');
 const { withPayments } = require('../accounts/invoices');
 const { settingsFor } = require('../accounts/settings');
-const { companyMembers, projectFilter, runsProjects } = require('../projects/access');
+const { companyMembers, followsProjects, projectFilter } = require('../projects/access');
 const { MANAGER_ROLES } = require('../roles');
 const { todayKey } = require('../calendar');
 const { escapeHtml } = require('./html');
@@ -58,7 +58,7 @@ const KINDS = {
   },
   project: {
     label: 'A project and its client',
-    allowed: (user) => runsProjects(user) || user.role === 'accountant',
+    allowed: (user) => followsProjects(user) || user.role === 'accountant',
     fields: { name: 'Project', client: 'Client', clientFirstName: "Client's first name", deadline: 'Deadline', stage: 'Stage', progress: 'Progress' },
     list: async (req) => (await Project.find(await projectFilter(req)).select('name clientName status').sort('-createdAt').limit(500).lean()).map((p) => ({ _id: p._id, label: p.name, detail: [p.clientName, p.status !== 'active' && words(p.status)].filter(Boolean).join(', ') })),
     async load(req, id) {
