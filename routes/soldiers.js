@@ -9,12 +9,17 @@ const { addDays, todayKey } = require('../utils/calendar');
 const { fail, finalSay, route, same } = require('../utils/hr/access');
 const { tellUsers } = require('../utils/notify');
 const { hasFullAccess } = require('../utils/roles');
-const { monthOf, nextMonth, peopleOf, rulesIn, seesPoints, settingsOf, stateOf, takesPart } = require('../utils/soldiers/count');
+const { forget, monthOf, nextMonth, peopleOf, rulesIn, seesPoints, settingsOf, stateOf, takesPart } = require('../utils/soldiers/count');
 const { mondayOf } = require('../utils/soldiers/events');
 const { ATTENDANCE, RULES, questFor } = require('../utils/soldiers/rules');
 
 const router = express.Router();
 router.use(protect, express.json({ limit: '3mb' }));
+// Whoever changes something sees it at once.
+router.use((req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => forget(req.companyOwnerId));
+  next();
+});
 
 const THANKS_A_WEEK = 3;
 const ownId = (req) => String(req.user.employee || req.user._id);
@@ -25,7 +30,6 @@ const confirms = (user, p) => String(p._id) !== String(user.employee || user._id
 const brief = (p, soldier) => ({
   _id: p._id, name: p.name, job: p.job, department: p.department, rank: p.rank, look: p.look, face: !!soldier?.face,
 });
-const picturesOf = (soldier, suit) => (soldier?.shots ? { head: soldier.shots.head, body: soldier.shots.suits[suit] } : null);
 
 async function meIn(req) {
   const state = await stateOf(req.companyOwnerId);
@@ -36,7 +40,9 @@ async function meIn(req) {
 
 // What this person has to confirm, also when they have no soldier themselves.
 async function toConfirm(req) {
-  const [people, waiting] = await Promise.all([peopleOf(req.companyOwnerId), Recognition.find({ owner: req.companyOwnerId, status: 'waiting' }).sort('day').lean()]);
+  const waiting = await Recognition.find({ owner: req.companyOwnerId, status: 'waiting' }).sort('day').lean();
+  if (!waiting.length) return [];
+  const people = await peopleOf(req.companyOwnerId);
   return waiting.map((w) => ({ w, p: people.find((p) => same(p._id, w.person)) })).filter(({ p }) => p && confirms(req.user, p))
     .map(({ w, p }) => ({ _id: w._id, kind: w.kind, text: w.text, day: w.day, name: p.name, job: p.job }));
 }
@@ -79,21 +85,27 @@ router.get('/today', route(async (req) => {
   const state = await stateOf(req.companyOwnerId);
   const me = state.members.find((p) => String(p._id) === ownId(req));
   if (!me) return null;
-  const soldier = await Soldier.findOne({ person: me._id }).select('shots').lean();
-  return { ...brief(me), total: me.total, suit: me.suit, level: me.level, cut: state.rules.cut, picture: picturesOf(soldier, me.suit)?.head || null };
+  const soldier = await Soldier.findOne({ person: me._id }).select('shots.head').lean();
+  return { ...brief(me), total: me.total, suit: me.suit, level: me.level, cut: state.rules.cut, picture: soldier?.shots?.head || null };
 }));
 
 router.get('/team', route(async (req) => {
   const { members, settings, rules, teamDone } = await stateOf(req.companyOwnerId);
   if (!hasFullAccess(req.user) && !members.some((p) => String(p._id) === ownId(req))) throw fail(404, 'The soldiers are not switched on for you.');
-  const soldiers = await Soldier.find({ owner: req.companyOwnerId, face: { $ne: null } }).select('person shots').lean();
+  const shown = members.map((p) => {
+    const sees = seesPoints(req.user, p);
+    return { p, sees, suit: settings.showSuits || sees ? p.suit : null };
+  });
+  // Of the five pictures somebody has, only the one that is shown is read.
+  const soldiers = (await Promise.all([0, 1, 2, 3, 4].map((suit) => {
+    const wearing = shown.filter((x) => (x.suit || 0) === suit).map((x) => x.p._id);
+    return wearing.length ? Soldier.find({ person: { $in: wearing }, shots: { $ne: null } }, { face: 0, 'shots.head': 0, 'shots.suits': { $slice: [suit, 1] } }).lean() : [];
+  }))).flat();
   return {
     goal: { count: rules.teamGoal, done: Math.min(rules.teamGoal, teamDone), points: rules.points.team },
-    people: members.map((p) => {
-      const sees = seesPoints(req.user, p);
-      const suit = settings.showSuits || sees ? p.suit : null;
-      const soldier = soldiers.find((s) => same(s.person, p._id));
-      return { ...brief(p, soldier), me: String(p._id) === ownId(req), level: p.level, suit, picture: picturesOf(soldier, suit || 0)?.body || null, ...(sees && { total: p.total, points: p.points, most: p.most }) };
+    people: shown.map(({ p, sees, suit }) => {
+      const picture = soldiers.find((s) => same(s.person, p._id))?.shots?.suits?.[0] || null;
+      return { ...brief(p, picture && { face: true }), me: String(p._id) === ownId(req), level: p.level, suit, picture, ...(sees && { total: p.total, points: p.points, most: p.most }) };
     }),
   };
 }));
