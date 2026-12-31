@@ -1,4 +1,4 @@
-// The project sheet: BD makes the project with its milestones, the project manager reviews it, and from then on
+// The handover: BD writes the project sheet with its milestones, the project manager reviews it, and from then on
 // both work from that one record.
 const ChangeRequest = require('../../models/ChangeRequest');
 const Lead = require('../../models/Lead');
@@ -28,9 +28,20 @@ const fullAccess = (owner) => User.find({ $or: [{ _id: owner }, { companyOwner: 
 
 // Whoever has to look at a new project next.
 async function askForReview(owner, project, message) {
-  if (project.projectManagers.length) return tellUsers(owner, project.projectManagers, { title: `Review the project: ${project.name}`, message, link: linkTo(project, 'overview') });
-  return tellUsers(owner, await fullAccess(owner), { title: `Choose a project manager: ${project.name}`, message: 'BD made this project, and nobody runs it yet.', link: linkTo(project, 'overview') });
+  if (project.projectManagers.length) return tellUsers(owner, project.projectManagers, { title: `New handover: ${project.name}`, message, link: linkTo(project, 'overview') });
+  return tellUsers(owner, await fullAccess(owner), { title: `Choose a project manager: ${project.name}`, message: 'BD handed this project over, and nobody runs it yet.', link: linkTo(project, 'overview') });
 }
+
+// What a project manager usually has to ask for afterwards.
+const gaps = (project, plan) => [
+  !project.projectManagers.length && 'who runs it',
+  !plan.brief?.included?.length && 'what is included',
+  !plan.brief?.excluded?.length && 'what is not included',
+  !plan.milestones.length && 'the milestones',
+  !project.deadline && 'the deadline',
+  !plan.brief?.channel && 'where to talk to the client',
+  !plan.brief?.access && 'who has the logins',
+].filter(Boolean);
 
 async function readManager(owner, id) {
   if (!id) return null;
@@ -105,7 +116,7 @@ async function createProject({ owner, user, body, lead = null, bd = null }) {
   await Promise.all([project, plan, ...stages, ...tasks, ...(client ? [client] : [])].map((d) => d.validate()));
 
   if (client && !lead) await client.save();
-  const giveBack = client && (await winLead(client, project, { value, currency: project.currency }));
+  const giveBack = client && (await winLead(client, project, { value, currency: project.currency, agreed: true }));
   try {
     await project.save();
     await plan.save();
@@ -115,6 +126,7 @@ async function createProject({ owner, user, body, lead = null, bd = null }) {
     await Promise.all([Project.deleteOne({ _id: project._id }), ...[ProjectPlan, PaymentStage, ProjectTask].map((model) => model.deleteMany({ project: project._id })), lead ? giveBack() : client && Lead.deleteOne({ _id: client._id })]);
     throw err;
   }
+  if (lead?.draft) await Lead.updateOne({ _id: lead._id }, { draft: null, draftOn: null });
   await recalcProjectFinancials(project._id, owner);
   projectCreated(project, { owner, actor: user._id });
   if (client && (!lead || Lead.OPEN.includes(lead.status))) leadEvent('won', client, user);
@@ -160,4 +172,4 @@ async function agreedPrice(project) {
   return (project.fixedAmount || 0) + changes.reduce((s, c) => s + (c.price || 0), 0);
 }
 
-module.exports = { agreedPrice, askForReview, correctProject, createProject, makesProjects, reviewState, tellBd };
+module.exports = { agreedPrice, askForReview, correctProject, createProject, gaps, makesProjects, reviewState, tellBd };

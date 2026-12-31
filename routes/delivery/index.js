@@ -41,7 +41,7 @@ router.get('/overview', route(async (req) => {
   const page = (p, view) => `/delivery?tab=projects&open=${p._id}&view=${view}`;
   waiting.forEach((w) => push(`Scope change: ${w.title}`, w.by ? `Asked by ${w.by}, waiting for your answer` : 'Waiting for your answer', w.href));
   for (const p of rows) {
-    if (p.review === 'waiting') push(p.projectManagers.length ? `Review the project: ${p.name}` : `Choose a project manager: ${p.name}`, `${p.clientName || 'New client'}, made by ${p.bd?.name || 'an admin'}`, page(p, 'overview'), { day: p.plan.review.sentOn, first: true });
+    if (p.review === 'waiting') push(p.projectManagers.length ? `Review the handover: ${p.name}` : `Choose a project manager: ${p.name}`, `${p.clientName || 'New client'}, from ${p.bd?.name || 'an admin'}`, page(p, 'overview'), { late: p.plan.review.sentOn <= addDays(today, -2), day: p.plan.review.sentOn, first: true });
     if (p.late) push(`${p.name} is past its deadline`, `${p.completionPercent}% done`, page(p, 'tasks'), { late: true, day: p.deadline });
     p.tasks.filter((t) => t.blocked).forEach((t) => push(`Blocked: ${t.title}`, `${p.name}. ${t.blocked}`, page(p, 'tasks')));
     const checks = p.tasks.filter((t) => t.status === 'review');

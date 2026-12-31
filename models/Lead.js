@@ -8,7 +8,7 @@ const OPEN = ['new', 'engaging', 'meeting', 'ghosting'];
 const SOURCES = ['proposal', 'invite', 'direct', 'returning', 'referral'];
 const LOST = ['hired_other', 'budget', 'no_answer', 'not_real', 'not_a_fit', 'job_cancelled', 'other'];
 
-// A client who answered. It stays with the same person from the first answer until there is a project.
+// A client who answered. It stays with the same person from the first answer until the project is handed over.
 const leadSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -37,7 +37,9 @@ const leadSchema = new mongoose.Schema(
     value: { type: Number, min: [0, 'The value cannot be negative'], default: null },
     currency: { type: String, enum: ['USD', 'PKR'], default: 'USD' },
     notes: [{ day: { ...day, required: true }, by: user, byName: text(60), text: { ...text(2000), required: [true, 'Write what was said'] } }],
-    project: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', default: null }, // once it is won
+    project: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', default: null }, // once it is handed over
+    draft: { type: mongoose.Schema.Types.Mixed, default: null }, // a handover that is not finished yet
+    draftOn: day,
   },
   { timestamps: true },
 );

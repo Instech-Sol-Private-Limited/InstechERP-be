@@ -8,6 +8,7 @@ const Proposal = require('../../models/Proposal');
 const { protect } = require('../../middleware/auth');
 const { bdOnly, bdPeople, companyMembers, fail, finalSay, managersOnly, mine, paymentsOnly, pick, projectsFor, readDay, readPerson, route, runsAccounts, runsBd, same, settingsFor } = require('../../utils/bd/access');
 const { FIGURES, incentives, monthFigures } = require('../../utils/bd/metrics');
+const { handovers } = require('../../utils/bd/handovers');
 const { stagesOf } = require('../../utils/bd/stages');
 const { todoFor } = require('../../utils/bd/today');
 const { addMonths, isMonthKey, todayKey } = require('../../utils/calendar');
@@ -51,6 +52,8 @@ router.get('/today', bdOnly, route(async (req) => {
     next: stages.filter((s) => s.state === 'planned').sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9'))).slice(0, 5),
   };
 }));
+
+router.get('/handovers', bdOnly, route(handovers));
 
 // Who won it: decides whose project it is, and whose incentive.
 router.put('/projects/:id/bd', managersOnly, route(async (req) => {
