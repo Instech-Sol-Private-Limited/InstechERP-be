@@ -90,4 +90,4 @@ async function announceReady(owner, projectId, { milestone = null } = {}, user) 
   return true;
 }
 
-module.exports = { announceReady, byUrgency, keyOf, linkTo, stageEvent, stagesOf, viaInvoice, withStates };
+module.exports = { OTHER_DAYS, RULES, announceReady, byUrgency, keyOf, linkTo, stageEvent, stagesOf, viaInvoice, withStates };
