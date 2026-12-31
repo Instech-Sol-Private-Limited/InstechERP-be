@@ -1,4 +1,5 @@
 // What the Project Management department offers to automations. Prices are never part of it.
+const ChangeRequest = require('../../models/ChangeRequest');
 const Project = require('../../models/Project');
 const ProjectPlan = require('../../models/ProjectPlan');
 const ProjectTask = require('../../models/ProjectTask');
@@ -17,7 +18,12 @@ const TASK = {
   fields: [text('project', 'Project'), choice('kind', 'Kind', [['task', 'Task'], ['bug', 'Bug'], ['change', 'Agreed change']]), choice('priority', 'Priority', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['urgent', 'Urgent']]), date('due', 'Due date')],
 };
 const PROJECT = { ...pages, group: 'Project delivery', about: 'none', recordLabel: 'Project name', people: [MANAGERS], fields: [] };
+// The BD who won a project hears how it ends, and what the client is asked for on top.
+const forBd = (find) => ({ portalLink: '/delivery?tab=projects', roleLinks: { hr: '', accountant: '' }, people: [MANAGERS, { key: 'bd', label: 'The BD who won the project', find }] });
+const projectBd = forBd(({ event }) => Project.distinct('bd', { _id: event.record.id }));
 const CHANGE = { ...pages, group: 'Scope changes', about: 'none', recordLabel: 'Change', people: [MANAGERS, { key: 'requester', label: 'Whoever asked for it' }], fields: [text('project', 'Project'), number('hours', 'Hours'), number('extraDays', 'Extra days')] };
+
+const changeBd = forBd(async ({ event }) => Project.distinct('bd', { _id: { $in: await ChangeRequest.distinct('project', { _id: event.record.id }) } }));
 
 // Milestones and materials of active projects that fall on a day.
 async function onPlans(owner, list, day, view, extra) {
@@ -47,14 +53,14 @@ module.exports = {
     { ...PROJECT, key: 'pm.material.due', kind: 'date', label: 'Something from the client is due', fields: [text('material', 'What'), date('due', 'Due date')], find: ({ owner, day }) => onPlans(owner, 'materials', day, 'brief', (m) => ({ material: m.title, due: m.due })) },
     { ...PROJECT, key: 'pm.risk.added', label: 'A risk is added', fields: [text('risk', 'Risk'), choice('impact', 'Impact', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])] },
     { ...PROJECT, key: 'pm.update.sent', label: 'A client update is saved' },
-    { ...PROJECT, key: 'pm.project.delivered', label: 'A project is delivered' },
-    { ...PROJECT, key: 'pm.project.accepted', label: 'The client accepts a project' },
+    { ...PROJECT, key: 'pm.project.delivered', label: 'A project is delivered', ...projectBd },
+    { ...PROJECT, key: 'pm.project.accepted', label: 'The client accepts a project', ...projectBd },
     {
       ...PROJECT, key: 'pm.support.ends', kind: 'date', label: 'The support period ends',
       find: async ({ owner, day }) => (await ProjectPlan.find({ owner, supportUntil: day }).populate('project', 'name status projectManagers').lean()).filter((p) => p.project?.status === 'active').map((p) => describeProject(p.project, 'launch')),
     },
     { ...CHANGE, key: 'pm.change.waiting', label: 'A scope change needs approval' },
-    { ...CHANGE, key: 'pm.change.approved', label: 'A scope change is approved' },
+    { ...CHANGE, key: 'pm.change.approved', label: 'A scope change is approved', ...changeBd, people: [...CHANGE.people, changeBd.people[1]] },
     { ...CHANGE, key: 'pm.change.rejected', label: 'A scope change is not approved' },
     { ...CHANGE, key: 'pm.change.accepted', label: 'The client agrees to a change' },
     { ...CHANGE, key: 'pm.change.declined', label: 'The client says no to a change' },

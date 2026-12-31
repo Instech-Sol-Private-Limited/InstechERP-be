@@ -104,6 +104,7 @@ router.post('/openings', route(async (req) => {
   const status = hasFullAccess(req.user) ? 'open' : runsHr(req.user) ? 'with_operations' : 'with_hr';
   const opening = await JobOpening.create({ ...data, owner: req.companyOwnerId, requestedBy: req.user._id, status, ...(status === 'open' && { answeredBy: req.user._id, openedAt: new Date() }) });
   emitEvent(status === 'open' ? 'hr.opening.approved' : 'hr.opening.requested', openingEvent(req, opening));
+  if (status === 'with_operations') emitEvent('hr.opening.passed', openingEvent(req, opening));
   return openingFor(req.user, opening);
 }, 201));
 
@@ -138,7 +139,7 @@ router.post('/openings/:id/answer', hrOnly, route(async (req) => {
   const status = req.body.approve !== true ? 'rejected' : hasFullAccess(req.user) ? 'open' : 'with_operations';
   const updated = await JobOpening.findOneAndUpdate({ _id: opening._id, status: waiting }, { $set: { status, answer: comment, answeredBy: req.user._id, ...(status === 'open' && { openedAt: new Date() }), ...(status === 'rejected' && { closedAt: new Date() }) } }, { new: true });
   if (!updated) throw fail(409, 'Someone else has just answered this. Refresh and look again.');
-  if (status === 'open') emitEvent('hr.opening.approved', openingEvent(req, updated));
+  if (status !== 'rejected') emitEvent(status === 'open' ? 'hr.opening.approved' : 'hr.opening.passed', openingEvent(req, updated));
   return openingFor(req.user, updated);
 }));
 
