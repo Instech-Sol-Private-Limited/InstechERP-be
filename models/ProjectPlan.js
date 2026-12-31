@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const day = { type: String, match: [/^\d{4}-\d{2}-\d{2}$/, 'Choose a date'], default: null };
 const title = { type: String, required: [true, 'Write what it is'], trim: true, maxlength: 200 };
 const finished = { doneOn: day, doneBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null } };
+const REASONS = { first: 'First date', revision: 'The client asked for a revision', client: 'The client answered late', scope: 'More work was agreed', ours: 'We need more time', other: 'Something else' };
 const LEVELS = ['low', 'medium', 'high'];
 const text = (max) => ({ type: String, trim: true, maxlength: max, default: '' });
 
@@ -41,6 +42,16 @@ const projectPlanSchema = new mongoose.Schema(
 
     // `planned` is the date that was agreed. `due` can move, but lateness is measured against `planned`.
     milestones: [{ title, startOn: day, due: { ...day, required: [true, 'Choose a date'] }, planned: day, revisedOn: day, blocker: text(300), note: text(500), ...finished }],
+    // Every change of the deadline and every revision, with its reason. The first deadline stays on record here.
+    timeline: [{
+      _id: false, day, by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      reason: { type: String, enum: Object.keys(REASONS), required: [true, 'Choose the reason'] },
+      text: text(1000),
+      what: { type: String, enum: ['deadline', 'milestone', 'revision'], required: true }, // whose dates `from` and `to` are; a revision alone has none
+      from: day, to: day,
+      milestone: text(200), // the one that was revised or moved, by name, so it still reads well after it is deleted
+      moved: { type: Number, default: 0 }, // how many milestones moved along
+    }],
     // What the client still has to give.
     materials: [{ title, due: day, note: text(500), ...finished }],
     risks: [{ title, likelihood: { type: String, enum: LEVELS, default: 'medium' }, impact: { type: String, enum: LEVELS, default: 'medium' }, response: text(500), ...finished }],
@@ -62,3 +73,4 @@ projectPlanSchema.index({ owner: 1 });
 
 module.exports = mongoose.model('ProjectPlan', projectPlanSchema);
 module.exports.LEVELS = LEVELS;
+module.exports.REASONS = REASONS;

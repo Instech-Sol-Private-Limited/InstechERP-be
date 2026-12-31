@@ -2,6 +2,7 @@
 const express = require('express');
 const Lead = require('../../models/Lead');
 const Project = require('../../models/Project');
+const ProjectNote = require('../../models/ProjectNote');
 const Proposal = require('../../models/Proposal');
 const { protect } = require('../../middleware/auth');
 const { bdManagers, bdOnly, bdPeople, companyMembers, fail, managersOnly, mine, noPasswords, pick, readDay, readPerson, route, runsBd, settingsFor } = require('../../utils/bd/access');
@@ -153,6 +154,7 @@ router.delete('/:id', managersOnly, route(async (req) => {
   const lead = await find(req);
   if (lead.project) throw fail(409, 'There is a project for this client, so the record has to stay.');
   await Proposal.updateMany({ lead: lead._id }, { lead: null });
+  await ProjectNote.deleteMany({ lead: lead._id });
   await lead.deleteOne();
   return null;
 }));

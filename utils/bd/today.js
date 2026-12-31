@@ -1,4 +1,5 @@
 // What somebody in BD has to do today, most urgent first.
+const BdMoney = require('../../models/BdMoney');
 const Lead = require('../../models/Lead');
 const Project = require('../../models/Project');
 const ProjectPlan = require('../../models/ProjectPlan');
@@ -6,6 +7,7 @@ const { addDays, todayKey } = require('../calendar');
 const { runsBd, worksInBd, mine, projectsFor } = require('./access');
 const { linkTo, stagesOf } = require('./stages');
 const { weeksToAdd } = require('./hours');
+const { notesToDo } = require('../projects/notes');
 
 async function openStages(req) {
   const projects = await Project.find({ ...(await projectsFor(req)), status: { $ne: 'cancelled' } }).select('name type hourlyRate currency').lean();
@@ -21,12 +23,16 @@ async function todoFor(req) {
   if (!worksInBd(req.user)) return { items: [], stages: [] };
   const today = todayKey();
   const manages = runsBd(req.user);
-  const [{ stages, weeks, asked }, leads] = await Promise.all([
+  const [{ stages, weeks, asked }, leads, notes, purchases] = await Promise.all([
     openStages(req),
     Lead.find({ ...mine(req, 'bd'), $or: [{ status: { $in: Lead.OPEN }, followUpOn: { $ne: null, $lte: today } }, { status: 'won', project: null }] }).select('clientName bd bdName status followUpOn closedOn draftOn').populate('bd', 'name').sort('followUpOn').lean(),
+    notesToDo(req),
+    BdMoney.find({ owner: req.companyOwnerId, by: req.user._id, status: 'question' }).select('profile question').lean(),
   ]);
   const who = (lead) => (manages ? lead.bd?.name || lead.bdName : '');
   const items = [
+    ...notes,
+    ...purchases.map((p) => ({ title: `Accounts asks about the connects for ${p.profile}`, detail: p.question, day: null, href: '/bd?tab=connects', late: false })),
     ...asked.map((a) => ({ title: `Answer the project manager: ${a.project.name}`, detail: a.note?.text || 'There is a question about the handover', day: a.note?.day, href: linkTo(a.project), late: false })),
     ...weeks.map((w) => ({ title: `Add last week's hours: ${w.project.name}`, detail: `${w.hours} h were logged in the week of`, day: w.from, href: linkTo(w.project), late: false })),
     ...stages.filter((s) => s.state === 'ready').map((s) => ({ title: `Ask for the payment: ${s.title}`, detail: `${s.project.name}. The work is finished`, day: s.readyOn, href: linkTo(s.project), late: s.readyOn <= addDays(today, -2) })),

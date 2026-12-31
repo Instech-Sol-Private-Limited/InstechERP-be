@@ -14,6 +14,17 @@ const bdMoneySchema = new mongoose.Schema(
     expectedOn: day,
     arrivedOn: day,
     note: { type: String, trim: true, maxlength: 300, default: '' },
+    // Connects go to Accounts with their invoice: sent > logged, or a question back to BD. Lines from before that have no status.
+    connects: { type: Number, min: [1, 'Enter how many connects'], default: null },
+    card: { type: String, trim: true, maxlength: 60, default: '' }, // a name such as "Visa 4321", never the full number
+    invoiceNumber: { type: String, trim: true, maxlength: 60, default: '' },
+    invoice: { type: mongoose.Schema.Types.ObjectId, ref: 'BdInvoice', default: null },
+    invoiceLink: { type: String, trim: true, maxlength: 500, default: '' },
+    status: { type: String, enum: ['', 'sent', 'question', 'logged'], default: '' },
+    question: { type: String, trim: true, maxlength: 500, default: '' },
+    expense: { type: mongoose.Schema.Types.ObjectId, ref: 'Expense', default: null },
+    loggedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    loggedOn: day,
     by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true },
