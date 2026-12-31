@@ -122,8 +122,23 @@ const monthsHere = (joined, today) => {
   return Math.max(0, months);
 };
 
+// Counting reads nineteen collections, and every home page asks for it. So one count serves everybody for a minute.
+const KEEP = 60 * 1000;
+const kept = new Map(); // owner -> { at, state }
+const forget = (owner) => kept.delete(String(owner));
+function stateOf(owner) {
+  const key = String(owner);
+  const had = kept.get(key);
+  if (had && Date.now() - had.at < KEEP && had.day === todayKey()) return had.state;
+  const entry = { at: Date.now(), day: todayKey(), state: countAll(owner) };
+  kept.set(key, entry);
+  // A count that failed is not kept.
+  entry.state.catch(() => { if (kept.get(key) === entry) kept.delete(key); });
+  return entry.state;
+}
+
 // Everything the pages show, for everybody who takes part.
-async function stateOf(owner) {
+async function countAll(owner) {
   const today = todayKey();
   const settings = await settingsOf(owner);
   const everybody = await peopleOf(owner);
@@ -142,4 +157,4 @@ async function stateOf(owner) {
 
 const seesPoints = (user, p) => String(p.user) === String(user._id) || String(p._id) === String(user.employee) || hasFullAccess(user) || user.role === 'hr' || (!!p.manager && String(p.manager) === String(user._id));
 
-module.exports = { monthOf, nextMonth, rulesIn, settingsOf, takesPart, peopleOf, stateOf, seesPoints };
+module.exports = { monthOf, nextMonth, rulesIn, settingsOf, takesPart, peopleOf, stateOf, forget, seesPoints };
