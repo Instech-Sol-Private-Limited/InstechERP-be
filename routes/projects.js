@@ -20,7 +20,7 @@ const ProjectPlan = require('../models/ProjectPlan');
 const { noteDeadline } = require('../utils/projects/timeline');
 const ProjectTask = require('../models/ProjectTask');
 const ProjectUpdate = require('../models/ProjectUpdate');
-const DEVELOPMENT = ['CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechSheet', 'TechNote'].map((name) => require(`../models/${name}`));
+const DEVELOPMENT = ['Sprint', 'CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechSheet', 'TechNote'].map((name) => require(`../models/${name}`));
 const { noteStage } = require('../utils/projects/progress');
 const { askForReview, reviewState } = require('../utils/projects/sheet');
 const { assertOpen } = require('../utils/accounts/periods');
