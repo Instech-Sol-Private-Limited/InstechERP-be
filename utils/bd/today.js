@@ -23,15 +23,15 @@ async function todoFor(req) {
   const manages = runsBd(req.user);
   const [{ stages, weeks, asked }, leads] = await Promise.all([
     openStages(req),
-    Lead.find({ ...mine(req, 'bd'), $or: [{ status: { $in: Lead.OPEN }, followUpOn: { $ne: null, $lte: today } }, { status: 'won', project: null }] }).select('clientName bd bdName status followUpOn closedOn').populate('bd', 'name').sort('followUpOn').lean(),
+    Lead.find({ ...mine(req, 'bd'), $or: [{ status: { $in: Lead.OPEN }, followUpOn: { $ne: null, $lte: today } }, { status: 'won', project: null }] }).select('clientName bd bdName status followUpOn closedOn draftOn').populate('bd', 'name').sort('followUpOn').lean(),
   ]);
   const who = (lead) => (manages ? lead.bd?.name || lead.bdName : '');
   const items = [
-    ...asked.map((a) => ({ title: `Answer the project manager: ${a.project.name}`, detail: a.note?.text || 'There is a question about the project sheet', day: a.note?.day, href: linkTo(a.project), late: false })),
+    ...asked.map((a) => ({ title: `Answer the project manager: ${a.project.name}`, detail: a.note?.text || 'There is a question about the handover', day: a.note?.day, href: linkTo(a.project), late: false })),
     ...weeks.map((w) => ({ title: `Add last week's hours: ${w.project.name}`, detail: `${w.hours} h were logged in the week of`, day: w.from, href: linkTo(w.project), late: false })),
     ...stages.filter((s) => s.state === 'ready').map((s) => ({ title: `Ask for the payment: ${s.title}`, detail: `${s.project.name}. The work is finished`, day: s.readyOn, href: linkTo(s.project), late: s.readyOn <= addDays(today, -2) })),
     ...stages.filter((s) => s.state === 'requested' && s.late).map((s) => ({ title: `Not paid yet: ${s.title}`, detail: `${s.project.name}. It was expected by`, day: s.expectedOn, href: linkTo(s.project), late: true })),
-    ...leads.filter((l) => l.status === 'won').map((l) => ({ title: `Create the project for ${l.clientName}`, detail: ['Won', who(l)].filter(Boolean).join(' by '), day: l.closedOn, href: `/dashboard/projects/new?lead=${l._id}`, late: false })),
+    ...leads.filter((l) => l.status === 'won').map((l) => ({ title: `Hand over ${l.clientName} to the project manager`, detail: [l.draftOn ? 'Started, not sent yet. Won' : 'Won', who(l)].filter(Boolean).join(' by '), day: l.closedOn, href: `/dashboard/projects/new?lead=${l._id}`, late: l.closedOn <= addDays(today, -2) })),
     ...leads.filter((l) => l.status !== 'won').map((l) => ({ title: `Follow up with ${l.clientName}`, detail: who(l) || 'Planned for', day: l.followUpOn, href: `/bd?tab=leads&open=${l._id}`, late: l.followUpOn < today })),
   ];
   return { items, stages };

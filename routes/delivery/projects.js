@@ -13,8 +13,9 @@ const { projectNews } = require('../../utils/projects/events');
 const { COUNTED } = require('../../utils/projects/metrics');
 const { PLANS, checklistFor, choices, datedPlan } = require('../../utils/projects/plans');
 const { FINISHED, checkReady, keyOf, noteStage, planFor, updateProgress } = require('../../utils/projects/progress');
+const { milestoneTracker } = require('../../utils/projects/milestones');
 const { projectRows, slim } = require('../../utils/projects/rows');
-const { agreedPrice, askForReview, correctProject, createProject, makesProjects, reviewState, tellBd } = require('../../utils/projects/sheet');
+const { agreedPrice, askForReview, correctProject, createProject, gaps, makesProjects, reviewState, tellBd } = require('../../utils/projects/sheet');
 const { projectChanged } = require('../../utils/recordEvents');
 const { bdPeople, mine, readPerson, runsBd, settingsFor, worksInBd } = require('../../utils/bd/access');
 const { weeksToAdd } = require('../../utils/bd/hours');
@@ -52,6 +53,8 @@ router.get('/', route(async (req) => {
   });
 }));
 
+router.get('/milestones', route(async (req) => ({ today: todayKey(), projects: await milestoneTracker(req.companyOwnerId, await projectFilter(req), { money: worksInBd(req.user) }) })));
+
 // What the form for a new project offers, filled in from the client it was won from.
 router.get('/new', makersOnly, route(async (req) => {
   const owner = req.companyOwnerId;
@@ -62,7 +65,7 @@ router.get('/new', makersOnly, route(async (req) => {
     settingsFor(owner),
   ]);
   if (req.query.lead && !lead) throw fail(404, 'Client not found, or they are not yours.');
-  if (lead?.project) throw fail(409, 'This client already has a project.');
+  if (lead?.project) throw fail(409, 'This client has already been handed over.');
   if (lead?.status === 'dead') throw fail(409, 'This lead is dead. Open it again first.');
   // How long the plans take when there is no deadline yet is up to whoever fills in the dates.
   return { today: todayKey(), managers, people, lead, fees: FEES, niches: settings.niches, plans: Object.entries(PLANS).map(([key, p]) => ({ key, label: p.label, milestones: p.milestones.map(({ title, at }) => ({ title, at })) })) };
@@ -74,7 +77,7 @@ router.post('/', makersOnly, route(async (req) => {
   if (req.body.lead) {
     lead = await Lead.findOne({ _id: req.body.lead, ...mine(req, 'bd') });
     if (!lead) throw fail(404, 'Client not found, or they are not yours.');
-    if (lead.project) throw fail(409, 'This client already has a project.');
+    if (lead.project) throw fail(409, 'This client has already been handed over.');
     if (lead.status === 'dead') throw fail(409, 'This lead is dead. Open it again first.');
   }
   // Admins make projects for the company, so nobody in BD has won it unless they say so.
@@ -124,13 +127,14 @@ router.get('/:id', route(async (req) => {
     hours: hours.reduce((s, h) => s + h.hours, 0),
     seesPrices: prices,
     review,
+    missing: review && review !== 'accepted' ? gaps(project, plan) : [],
     money,
     can: { run: runs, sheet: runs || ['waiting', 'question'].includes(review), correct: sells && ['waiting', 'question'].includes(review), materials: true },
     starters: { standard: choices, projects: others.filter((o) => o.project).map((o) => ({ key: o.project._id, label: o.project.name })) },
   };
 }));
 
-// ── The project sheet, from BD to the project manager ───────────────────────
+// ── The handover, from BD to the project manager ────────────────────────────
 router.patch('/:id/sheet', only(worksInBd, 'Only BD can correct this.'), route(async (req) => {
   const project = await findProject(req);
   const review = reviewState(await planFor(req.companyOwnerId, project._id));
@@ -166,7 +170,7 @@ router.post('/:id/review', route(async (req) => {
     plan.review.withBd = true;
     await plan.save();
     // Whoever made it can answer when nobody in BD won it.
-    await tellBd(owner, project.bd ? project : { ...project, bd: plan.review.sentBy }, req.user, 'A question about the project', text);
+    await tellBd(owner, project.bd ? project : { ...project, bd: plan.review.sentBy }, req.user, 'A question about the handover', text);
     return null;
   }
   if (what !== 'accept') throw fail(400, 'Choose what to do.');
@@ -176,7 +180,7 @@ router.post('/:id/review', route(async (req) => {
   if (!plan.agreedOn && plan.brief.overview && plan.brief.included.length) plan.set({ agreedOn: todayKey(), agreedBy: req.user._id });
   await plan.save();
   if (plan.agreedOn) projectNews('brief.agreed', project, owner, req.user, 'brief');
-  await tellBd(owner, project, req.user, 'The project is accepted', 'The work can start. You are told when a milestone is reached.');
+  await tellBd(owner, project, req.user, 'The handover is accepted', 'The work can start. You are told when a milestone is reached.');
   return null;
 }));
 

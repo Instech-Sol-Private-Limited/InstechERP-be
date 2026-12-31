@@ -17,11 +17,11 @@ const leadEvent = (what, lead, user) => emitEvent(`bd.lead.${what}`, {
 });
 
 // First come, first served: two people pressing the button make one project.
-async function winLead(lead, project, { value, currency } = {}) {
+async function winLead(lead, project, { value, currency, agreed = false } = {}) {
   const wasOpen = Lead.OPEN.includes(lead.status);
   const today = todayKey();
-  const claimed = await Lead.updateOne({ _id: lead._id, project: null, status: lead.status }, { $set: { project: project._id, status: 'won', closedOn: lead.closedOn || today, followUpOn: null, ...(wasOpen && { lastContactOn: today }), ...(value > 0 && (wasOpen || !lead.value) && { value, currency }) } });
-  if (!claimed.modifiedCount) throw fail(409, 'This client already has a project.');
+  const claimed = await Lead.updateOne({ _id: lead._id, project: null, status: lead.status }, { $set: { project: project._id, status: 'won', closedOn: lead.closedOn || today, followUpOn: null, ...(wasOpen && { lastContactOn: today }), ...(value > 0 && (agreed || wasOpen || !lead.value) && { value, currency }) } });
+  if (!claimed.modifiedCount) throw fail(409, 'This client has already been handed over.');
   return () => Lead.updateOne({ _id: lead._id }, { $set: { project: null, status: lead.status, closedOn: lead.closedOn, followUpOn: lead.followUpOn, value: lead.value, currency: lead.currency } });
 }
 
