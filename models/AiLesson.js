@@ -4,7 +4,7 @@ const mongoose = require('mongoose');
 const aiLessonSchema = new mongoose.Schema({
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // empty = for everybody
-  feature: { type: String, enum: ['', 'document', 'email', 'request', 'analysis'], default: '' }, // empty = everywhere
+  feature: { type: String, enum: ['', 'ask', 'text', 'document', 'email', 'request', 'analysis'], default: '' }, // empty = everywhere
   key: { type: String, default: '' }, // a key of WHY; empty when somebody wrote it themselves
   text: { type: String, required: [true, 'Write what it should remember'], trim: true, maxlength: [300, 'Keep it under 300 characters'] },
   from: { type: String, enum: ['told', 'feedback', 'edits', 'colleagues'], required: true },

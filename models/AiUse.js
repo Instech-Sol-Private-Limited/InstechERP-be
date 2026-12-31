@@ -4,9 +4,10 @@ const mongoose = require('mongoose');
 const aiUseSchema = new mongoose.Schema({
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // empty when the ERP asked by itself
-  feature: { type: String, enum: ['document', 'email', 'request', 'analysis'], required: true },
+  feature: { type: String, enum: ['ask', 'text', 'fill', 'document', 'email', 'request', 'analysis'], required: true },
   action: { type: String, required: true },
   model: { type: String, required: true },
+  page: { type: String, default: '' }, // the address it was asked from
   tokensIn: { type: Number, default: 0 },
   tokensOut: { type: Number, default: 0 },
   costUSD: { type: Number, default: 0 },

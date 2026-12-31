@@ -7,12 +7,15 @@ const AiUse = require('../models/AiUse');
 const Task = require('../models/Task');
 const User = require('../models/User');
 const { protect } = require('../middleware/auth');
-const { FEATURES, monthStart, settingsOf, spentThisMonth } = require('../utils/ai/ask');
+const { FEATURES, PRICES, modelsOf, monthStart, settingsOf, spentThisMonth } = require('../utils/ai/ask');
+const { askAssistant } = require('../utils/ai/assistant');
 const { answerQuestion, figuresOf, picture, prepare, startAnalysis } = require('../utils/ai/analysis');
+const { fillForm } = require('../utils/ai/forms');
 const { readKey } = require('../utils/ai/key');
 const { WHY, learnFromEdits, learnFromFeedback } = require('../utils/ai/learning');
+const { usageOf } = require('../utils/ai/usage');
 const { helpWith } = require('../utils/ai/writing');
-const { isDateKey, todayKey } = require('../utils/calendar');
+const { isDateKey, isMonthKey, todayKey } = require('../utils/calendar');
 const { findDocument } = require('../utils/documents/access');
 const { fail, finalSay, pick, route, same } = require('../utils/hr/access');
 const { tellUsers } = require('../utils/notify');
@@ -29,20 +32,24 @@ const WHYS = Object.entries(WHY).map(([key, { label }]) => ({ key, label }));
 router.get('/status', route(async (req) => {
   const ready = !!readKey();
   const settings = ready ? await settingsOf(req.companyOwnerId) : null;
-  return { ready, ...Object.fromEntries(FEATURES.map((f) => [f, ready && settings[f] && (f !== 'analysis' || hasFullAccess(req.user))])), salaries: !!settings?.salaries, why: WHYS };
+  const allowed = ready && !settings.blocked?.some((id) => same(id, req.user));
+  return { ready, ...Object.fromEntries(FEATURES.map((f) => [f, allowed && settings[f] && (f !== 'analysis' || hasFullAccess(req.user))])), salaries: !!settings?.salaries, why: WHYS };
 }));
 
 // The text comes from the page the person is working on, so the AI never sees more than they do.
 router.post('/help', route(async (req) => {
-  const { feature, action, text, original, wish } = req.body;
-  if (!['document', 'email', 'request'].includes(feature)) throw fail(400, 'Choose what the AI should do.');
+  const { feature, action, text, original, wish, form, page } = req.body;
+  if (!['document', 'email', 'request', 'text'].includes(feature)) throw fail(400, 'Choose what the AI should do.');
   if (feature === 'email' && !isSecure(req)) throw fail(403, 'Email only works when the ERP is opened on its secure https address.');
   if (feature === 'document') {
     const document = await findDocument({ params: { id: req.body.document }, user: req.user, companyOwnerId: req.companyOwnerId }, true);
-    if (document.pay && !(await settingsOf(req.companyOwnerId)).salaries) throw fail(403, 'This document has a salary in it, so it is not sent to the AI. The Super Admin can allow that under AI help.');
+    if (document.pay && !(await settingsOf(req.companyOwnerId)).salaries) throw fail(403, 'This document has a salary in it, so it is not sent to the AI. The Super Admin can allow that under Admin, AI use and settings.');
   }
-  return helpWith({ owner: req.companyOwnerId, user: req.user, feature, action, text, original, wish });
+  return helpWith({ owner: req.companyOwnerId, user: req.user, feature, action, text, original, wish, form, page });
 }));
+// A question about the page somebody is on, or about anything they can open themselves.
+router.post('/ask', route(askAssistant));
+router.post('/fill', route(fillForm));
 
 const percent = (value, most) => (Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), most) : null);
 // What became of an answer. `length` is only sent when the draft was the whole text.
@@ -63,16 +70,18 @@ router.post('/uses/:id', route(async (req) => {
 
 // ─── What it learned ─────────────────────────────────────────────────────────
 const share = (part, whole) => (whole ? Math.round((part / whole) * 100) : null);
+const DRAFTS = ['document', 'email', 'request', 'text'];
 // Whether the drafts get better: this month and the one before.
 async function results(match) {
   const start = monthStart();
   const before = new Date(start);
   before.setUTCMonth(before.getUTCMonth() - 1);
-  const rows = await AiUse.find({ ...match, feature: { $ne: 'analysis' }, createdAt: { $gte: before } }).select('good used kept createdAt').lean();
+  const rows = await AiUse.find({ ...match, feature: { $ne: 'analysis' }, createdAt: { $gte: before } }).select('feature good used kept createdAt').lean();
   const measure = (list) => {
     const rated = list.filter((u) => u.good !== null);
+    const drafts = list.filter((u) => DRAFTS.includes(u.feature));
     const kept = list.filter((u) => u.kept !== null);
-    return { asked: list.length, used: share(list.filter((u) => u.used).length, list.length), good: share(rated.filter((u) => u.good).length, rated.length), kept: kept.length ? Math.round(kept.reduce((s, u) => s + u.kept, 0) / kept.length) : null };
+    return { asked: list.length, used: share(drafts.filter((u) => u.used).length, drafts.length), good: share(rated.filter((u) => u.good).length, rated.length), kept: kept.length ? Math.round(kept.reduce((s, u) => s + u.kept, 0) / kept.length) : null };
   };
   return { now: measure(rows.filter((u) => u.createdAt >= start)), before: measure(rows.filter((u) => u.createdAt < start)) };
 }
@@ -85,13 +94,11 @@ router.get('/', route(async (req) => {
     AiLesson.find({ owner, user: null, ...(!full && { status: 'on', feature: { $ne: 'analysis' } }) }).sort('-createdAt').lean(),
     results({ user: req.user._id }),
   ]);
-  if (!full) return { ready: !!readKey(), full, mine, company, results: own };
-  const [settings, spent, everybody] = await Promise.all([settingsOf(owner), spentThisMonth(owner), results({ owner })]);
-  return { ready: !!readKey(), full, mine, company, results: everybody, spentUSD: Math.round(spent * 100) / 100, settings: pick(settings, [...FEATURES, 'weekly', 'salaries', 'limitUSD', 'about']) };
+  return { ready: !!readKey(), full, mine, company, results: own };
 }));
 
 const checkFeature = (feature, forAll) => {
-  if (!['', 'document', 'email', 'request', ...(forAll ? ['analysis'] : [])].includes(feature)) throw fail(400, 'Choose where it should remember this.');
+  if (!['', 'ask', 'text', 'document', 'email', 'request', ...(forAll ? ['analysis'] : [])].includes(feature)) throw fail(400, 'Choose where it should remember this.');
   return feature;
 };
 router.post('/lessons', route(async (req) => {
@@ -120,11 +127,30 @@ router.delete('/lessons/:id', route(async (req) => {
   await lesson.deleteOne();
 }));
 
+// ─── Use, cost and settings, for full access only ────────────────────────────
+const SETTINGS = [...FEATURES, 'weekly', 'salaries', 'limitUSD', 'perHour', 'quick', 'deep', 'about'];
+router.get('/usage', finalSay, route(async (req) => {
+  const owner = req.companyOwnerId;
+  const month = req.query.month || todayKey().slice(0, 7);
+  if (!isMonthKey(month) || month > todayKey().slice(0, 7)) throw fail(400, 'Choose this month or an earlier one.');
+  const [usage, settings, everybody, spent] = await Promise.all([usageOf(owner, month), settingsOf(owner), results({ owner }), spentThisMonth(owner)]);
+  return { ready: !!readKey(), ...usage, results: everybody, spent, settings: pick(settings, SETTINGS), standard: modelsOf({}), prices: PRICES };
+}));
 router.put('/settings', finalSay, route(async (req) => {
   const owner = req.companyOwnerId;
   const settings = (await AiSetting.findOne({ owner })) || new AiSetting({ owner });
   noPasswords(req.body.about);
-  settings.set({ ...pick(req.body, [...FEATURES, 'weekly', 'salaries', 'limitUSD', 'about']), updatedBy: req.user._id });
+  settings.set({ ...pick(req.body, SETTINGS), updatedBy: req.user._id });
+  await settings.save();
+}));
+// Switches the AI off or on for one person.
+router.put('/people/:id', finalSay, route(async (req) => {
+  const owner = req.companyOwnerId;
+  const person = await User.findOne({ _id: req.params.id, $or: [{ _id: owner }, { companyOwner: owner }] }).select('_id').lean();
+  if (!person) throw fail(404, 'This person is not there any more.');
+  const settings = (await AiSetting.findOne({ owner })) || new AiSetting({ owner });
+  settings.blocked = [...settings.blocked.filter((id) => !same(id, person)), ...(req.body.allowed === false ? [person._id] : [])];
+  settings.updatedBy = req.user._id;
   await settings.save();
 }));
 
