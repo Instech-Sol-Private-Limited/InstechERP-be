@@ -21,6 +21,8 @@ const projectTaskSchema = new mongoose.Schema(
     milestone: { type: mongoose.Schema.Types.ObjectId, default: null }, // in the ProjectPlan
     assignee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },
     priority: { type: String, enum: PRIORITIES, default: 'medium' },
+    sprint: { type: mongoose.Schema.Types.ObjectId, ref: 'Sprint', default: null },
+    rank: { type: Number, default: null }, // its place on the scrum board (utils/projects/order.js)
     estimateHours: { type: Number, min: 0, max: 1000, default: null },
     due: day,
     status: { type: String, enum: STATUSES, default: 'todo' },
@@ -54,6 +56,7 @@ projectTaskSchema.pre('save', function (next) {
 projectTaskSchema.index({ project: 1, status: 1 });
 projectTaskSchema.index({ owner: 1, status: 1, due: 1 });
 projectTaskSchema.index({ assignee: 1, status: 1 });
+projectTaskSchema.index({ sprint: 1 });
 
 module.exports = mongoose.model('ProjectTask', projectTaskSchema);
 Object.assign(module.exports, { KINDS, STATUSES, PRIORITIES });

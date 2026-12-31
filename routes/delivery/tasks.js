@@ -11,11 +11,12 @@ const { protect } = require('../../middleware/auth');
 const { fail, findProject, noPasswords, pick, projectsOnly, route, same } = require('../../utils/projects/access');
 const { taskEvent } = require('../../utils/projects/events');
 const { updateProgress } = require('../../utils/projects/progress');
+const { readSprint } = require('../../utils/projects/sprints');
 
 const router = express.Router();
 router.use(protect, projectsOnly);
 
-const FIELDS = ['title', 'details', 'kind', 'work', 'milestone', 'assignee', 'priority', 'estimateHours', 'due', 'status', 'blocked', 'link'];
+const FIELDS = ['title', 'details', 'kind', 'work', 'milestone', 'assignee', 'priority', 'estimateHours', 'due', 'status', 'blocked', 'link', 'sprint'];
 
 async function readTask(req, project) {
   const values = pick(req.body, FIELDS);
@@ -24,6 +25,7 @@ async function readTask(req, project) {
   if (values.link && !/^https?:\/\/\S+$/.test(values.link)) throw fail(400, 'A link starts with https://');
   if (values.assignee && !(await Employee.exists({ _id: values.assignee, owner: req.companyOwnerId, status: 'active' }))) throw fail(404, 'Choose an active employee.');
   if (values.milestone && !(await ProjectPlan.exists({ project: project._id, 'milestones._id': values.milestone }))) throw fail(404, 'Milestone not found.');
+  if (values.sprint !== undefined) values.sprint = await readSprint(project, values.sprint);
   return values;
 }
 
