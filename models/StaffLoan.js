@@ -21,6 +21,9 @@ const staffLoanSchema = new mongoose.Schema(
     givenOn: { type: String, default: null },
     expense: { type: mongoose.Schema.Types.ObjectId, ref: 'Expense', default: null },
     settled: { type: Number, default: 0, min: 0 }, // taken back in a final settlement
+    // Paid back by hand instead of from a salary. The money itself is an expense below zero.
+    returns: [{ day: { type: String, required: true }, amount: { type: Number, required: true, min: [1, 'Enter an amount'] }, note: { type: String, trim: true, maxlength: 300, default: '' }, expense: { type: mongoose.Schema.Types.ObjectId, ref: 'Expense', default: null }, by: user }],
+    writtenOff: { amount: { type: Number, min: 0, default: 0 }, day: { type: String, default: null }, reason: { type: String, trim: true, maxlength: 500, default: '' }, by: user },
   },
   { timestamps: true },
 );

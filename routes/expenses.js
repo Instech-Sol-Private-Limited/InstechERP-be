@@ -17,7 +17,7 @@ const checkCategory = (req, res, next) => {
 };
 
 const FIELDS = ['title','category','amount','currency','date','paidBy','paymentMethod','vendor','status','note'];
-const ORIGINS = { staff_loan: 'an advance or loan', settlement: 'a final settlement', tax_deposit: 'a tax deposit', connects: 'a connects purchase' };
+const ORIGINS = { staff_loan: 'an advance or loan', settlement: 'a final settlement', tax_deposit: 'a tax deposit', connects: 'a connects purchase', company_loan: 'a payment on a company loan' };
 // Why this expense cannot be changed here, if it cannot.
 function locked(expense, body) {
   if (expense.origin) return `This expense comes from ${ORIGINS[expense.origin]}. Change it there, under Accounts.`;

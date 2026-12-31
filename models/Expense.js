@@ -5,8 +5,9 @@ const expenseSchema = new mongoose.Schema(
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     title: { type: String, required: [true, 'Expense title is required'], trim: true, maxlength: 120 },
-    category: { type: String, enum: ['software','office','salary','marketing','internet','equipment','tax','travel','utilities','rent','maintenance','other'], default: 'other' },
-    amount: { type: Number, required: true, min: [0, 'Amount cannot be negative'] },
+    category: { type: String, enum: ['software','office','salary','marketing','internet','equipment','tax','travel','utilities','rent','maintenance','interest','other'], default: 'other' },
+    // Below zero only when an employee pays a loan back: paying it out was the expense.
+    amount: { type: Number, required: true, validate: { validator(v) { return v >= 0 || this.origin === 'staff_loan'; }, message: 'Amount cannot be negative' } },
     currency: { type: String, enum: ['USD', 'PKR'], default: 'PKR' },
     date: { type: Date, default: Date.now },
     paidBy: { type: String, trim: true, default: '' },
@@ -31,7 +32,8 @@ const expenseSchema = new mongoose.Schema(
     account: { type: mongoose.Schema.Types.ObjectId, ref: 'MoneyAccount', default: null },
     accountAmount: { type: Number, min: 0, default: null }, // only when the account has another currency
     // Written by the ERP itself, for example when a final settlement is paid. Such an expense changes only there.
-    origin: { type: String, enum: ['', 'staff_loan', 'settlement', 'tax_deposit', 'connects'], default: '' },
+    origin: { type: String, enum: ['', 'staff_loan', 'settlement', 'tax_deposit', 'connects', 'company_loan'], default: '' },
+    notAsset: { type: Boolean, default: false }, // equipment that is too small for the list of property
   },
   { timestamps: true }
 );

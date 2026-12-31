@@ -17,6 +17,9 @@ const membersOf = (owner) => User.find({ $or: [{ _id: owner }, { companyOwner: o
 
 const paymentNet = (p) => p.netAmount ?? Math.max(p.amount - (p.feeAmount || 0) - (p.taxAmount || 0), 0);
 
+// The name of money that went in or out of a single account.
+const alone = (t, loan, owner) => (t.purpose === 'loan' ? `${loan}: ${t.borrowed?.lender || ''}` : t.purpose === 'owner' ? owner : 'Correction');
+
 // Everything that moved money, newest first, whether or not its account is known.
 // { kind, id, day, title, detail, amount (negative = out), currency, account, accountAmount }
 async function records(owner, { from = '', account } = {}) {
@@ -28,7 +31,7 @@ async function records(owner, { from = '', account } = {}) {
     Expense.find({ owner, status: 'paid', ...inAccount, ...(since && { $or: [{ paidOn: { $gte: from } }, { paidOn: null, date: { $gte: since } }] }) }).populate('supplier', 'name').lean(),
     Payroll.find({ owner, status: 'paid', ...inAccount, ...(since && { paidDate: { $gte: since } }) }).select('employeeName month netSalary currency account accountAmount paidDate').lean(),
     TaxDeposit.find({ owner, kind: 'vendor', ...inAccount, ...(since && { paidOn: { $gte: from } }) }).lean(),
-    account === null ? [] : MoneyTransfer.find({ owner, ...(account && { $or: [{ from: account }, { to: account }] }), ...(since && { date: { $gte: from } }) }).populate('from to', 'name').lean(),
+    account === null ? [] : MoneyTransfer.find({ owner, ...(account && { $or: [{ from: account }, { to: account }] }), ...(since && { date: { $gte: from } }) }).populate('from to', 'name').populate('borrowed', 'lender').lean(),
   ]);
   const base = (r) => ({ id: r._id, account: r.account || null, accountAmount: r.accountAmount ?? null });
   return [
@@ -37,8 +40,8 @@ async function records(owner, { from = '', account } = {}) {
     ...payrolls.map((p) => ({ ...base(p), kind: 'salary', day: keyOf(p.paidDate || `${p.month}-01`), title: `Salary: ${p.employeeName}`, detail: p.month, amount: -p.netSalary, currency: p.currency || 'PKR' })),
     ...deposits.map((d) => ({ ...base(d), kind: 'deposit', day: d.paidOn, title: 'Tax held back from suppliers', detail: d.month, amount: -d.amount, currency: 'PKR' })),
     ...transfers.flatMap((t) => [
-      t.from && { kind: 'transfer', id: t._id, day: t.date, title: t.to ? `To ${t.to.name}` : 'Correction', detail: t.note, amount: -t.amountOut, account: t.from._id, own: true },
-      t.to && { kind: 'transfer', id: t._id, day: t.date, title: t.from ? `From ${t.from.name}` : 'Correction', detail: t.note, amount: t.amountIn, account: t.to._id, own: true },
+      t.from && { kind: t.purpose || 'transfer', id: t._id, day: t.date, title: t.to ? `To ${t.to.name}` : alone(t, 'Loan repaid', 'Taken out by the owner'), detail: t.note, amount: -t.amountOut, account: t.from._id, own: true },
+      t.to && { kind: t.purpose || 'transfer', id: t._id, day: t.date, title: t.from ? `From ${t.from.name}` : alone(t, 'Loan received', 'Put in by the owner'), detail: t.note, amount: t.amountIn, account: t.to._id, own: true },
     ].filter((m) => m && (!account || same(m.account, account)))),
   ].filter((r) => r.amount).sort((a, b) => b.day.localeCompare(a.day));
 }

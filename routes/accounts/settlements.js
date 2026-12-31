@@ -109,8 +109,9 @@ router.post('/:id/pay', route(async (req) => {
   if (!paid) throw fail(409, 'This settlement has just changed. Refresh and look again.');
   if (expense) await expense.save();
 
-  // What was taken off for loans is credited to them, oldest first.
-  let taken = paid.lines.filter((l) => l.kind === 'loan' && l.side === 'take').reduce((s, l) => s + l.amount, 0);
+  // What was taken off for loans is credited to them, oldest first. If they still owe the company afterwards, that
+  // part was not paid back, so it stays on the loan.
+  let taken = Math.max(0, paid.lines.filter((l) => l.kind === 'loan' && l.side === 'take').reduce((s, l) => s + l.amount, 0) + Math.min(paid.net, 0));
   for (const loan of await loansOf(req.companyOwnerId, { employees: [paid.employee], planned: true })) {
     const part = Math.min(taken, loan.left);
     if (part > 0) await StaffLoan.updateOne({ _id: loan._id }, { $inc: { settled: part } });

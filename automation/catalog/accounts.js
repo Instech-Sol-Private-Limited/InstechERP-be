@@ -2,6 +2,7 @@
 const Expense = require('../../models/Expense');
 const Invoice = require('../../models/Invoice');
 const TaxDate = require('../../models/TaxDate');
+const { borrowedOf } = require('../../utils/accounts/borrowing');
 const { describe, withPayments } = require('../../utils/accounts/invoices');
 
 const text = (key, label) => ({ key, label, type: 'text' });
@@ -17,6 +18,7 @@ const PREPARER = [{ key: 'preparer', label: 'Whoever prepared it' }];
 const INVOICE = { group: 'Invoices', about: 'none', recordLabel: 'Invoice number', link: '/accounts?tab=invoices', roleLinks: noPage, fields: [text('client', 'Client'), number('amount', 'Amount'), currency, date('dueDate', 'Due date')] };
 const BILL = { group: 'Bills', about: 'none', recordLabel: 'Bill', link: '/accounts?tab=bills', roleLinks: noPage, fields: [text('supplier', 'Supplier'), category, number('amount', 'Amount'), currency, date('dueDate', 'Due date')], people: [{ key: 'recorder', label: 'Whoever entered it' }] };
 const LOAN = { group: 'Advances and loans', recordLabel: null, link: '/accounts?tab=loans', roleLinks: noPage, people: PREPARER, fields: [{ key: 'kind', label: 'Kind', type: 'choice', options: [{ value: 'advance', label: 'Advance' }, { value: 'loan', label: 'Loan' }] }] };
+const BORROWED = { group: 'Company loans', about: 'none', recordLabel: 'Lender', link: '/accounts?tab=loans&view=company', roleLinks: noPage, people: PREPARER, fields: [date('dueDate', 'Next payment')] };
 const SETTLEMENT = { group: 'Final settlements', recordLabel: null, link: '/accounts?tab=settlements', roleLinks: { ...noPage, hr: '/hr?tab=offboarding' }, people: PREPARER, fields: [date('lastDay', 'Last working day')] };
 const MONTH = { group: 'Month-end', about: 'none', recordLabel: 'Month', link: '/accounts?tab=close', roleLinks: noPage, people: PREPARER, fields: [text('month', 'Month (YYYY-MM)')] };
 
@@ -40,6 +42,13 @@ module.exports = {
     { ...LOAN, key: 'accounts.loan.waiting', label: 'An advance or loan needs approval' },
     { ...LOAN, key: 'accounts.loan.approved', label: 'An advance or loan is approved' },
     { ...LOAN, key: 'accounts.loan.rejected', label: 'An advance or loan is not approved' },
+    { ...BORROWED, key: 'accounts.borrowed.waiting', label: 'A company loan needs approval' },
+    { ...BORROWED, key: 'accounts.borrowed.approved', label: 'A company loan is approved' },
+    { ...BORROWED, key: 'accounts.borrowed.rejected', label: 'A company loan is not approved' },
+    {
+      ...BORROWED, key: 'accounts.borrowed.due', kind: 'date', label: 'A payment on a company loan is due',
+      find: async ({ owner, day }) => (await borrowedOf(owner)).filter((l) => l.dueOn === day).map((l) => ({ record: { kind: 'borrowed', id: l._id, label: l.lender }, data: { dueDate: l.dueOn }, people: { preparer: l.createdBy } })),
+    },
     { ...SETTLEMENT, key: 'accounts.settlement.waiting', label: 'A final settlement needs approval' },
     { ...SETTLEMENT, key: 'accounts.settlement.approved', label: 'A final settlement is approved' },
     { ...SETTLEMENT, key: 'accounts.settlement.rejected', label: 'A final settlement is sent back' },
@@ -67,6 +76,11 @@ module.exports = {
       key: 'accounts-approve', group: 'Bills', name: 'Bill needs approval', description: 'Tells the Operations Manager as soon as a bill is waiting.',
       trigger: { key: 'accounts.bill.waiting' },
       steps: [{ action: 'notify', config: { to: ['role:operations_manager'], title: 'Bill to approve: {{record}}', message: 'Supplier: {{supplier}}. Due on {{dueDate}}.' } }],
+    },
+    {
+      key: 'accounts-borrowed', group: 'Company loans', name: 'Loan payment coming up', description: 'Gives Accounts a task three days before a payment on a company loan is due.',
+      trigger: { key: 'accounts.borrowed.due', config: { when: 'before', days: 3, time: '09:00' } },
+      steps: [{ action: 'task', config: { to: ['role:accountant'], title: 'Loan payment to {{record}}', details: 'Due on {{dueDate}}. Enter it under Advances and loans, Company loans.', dueInDays: 3 } }],
     },
     {
       key: 'accounts-tax', group: 'Tax calendar', name: 'Tax date coming up', description: 'Gives Accounts a task three days before every date on the tax calendar.',

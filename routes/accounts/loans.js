@@ -8,6 +8,7 @@ const { accountsOnly, checkDecider, fail, finalSay, pick, route, same } = requir
 const { readAccount, readDay } = require('../../utils/accounts/ledger');
 const { loansOf } = require('../../utils/accounts/loans');
 const { assertOpen } = require('../../utils/accounts/periods');
+const { todayKey } = require('../../utils/calendar');
 const { emitEvent } = require('../../utils/events');
 const { hasFullAccess } = require('../../utils/roles');
 
@@ -23,7 +24,7 @@ router.get('/', route(async (req) => {
     Employee.find({ owner: req.companyOwnerId, status: 'active' }).select('employeeName designation basicSalary').sort('employeeName').lean(),
   ]);
   const state = new Map(repaid.map((l) => [String(l._id), l]));
-  return { loans: loans.map((l) => ({ ...l, repaid: state.get(String(l._id))?.repaid || 0, left: l.status === 'given' ? state.get(String(l._id)).left : l.status === 'rejected' ? 0 : l.amount })), employees };
+  return { loans: loans.map((l) => ({ ...l, repaid: state.get(String(l._id))?.repaid || 0, history: state.get(String(l._id))?.history || [], left: l.status === 'given' ? state.get(String(l._id)).left : l.status === 'rejected' ? 0 : l.amount })), employees };
 }));
 
 const FIELDS = ['kind', 'amount', 'instalment', 'startMonth', 'reason'];
@@ -90,6 +91,59 @@ router.post('/:id/give', route(async (req) => {
   const given = await StaffLoan.findOneAndUpdate({ _id: loan._id, status: 'approved' }, { $set: { status: 'given', givenOn, expense: expense._id } });
   if (!given) throw fail(409, 'This has just changed. Refresh and look again.');
   await expense.save();
+  return null;
+}));
+
+// What can still be repaid by hand. A salary that is prepared already may take a part.
+async function openPart(loan) {
+  const own = (list) => list.find((l) => String(l._id) === String(loan._id)).left;
+  const [left, planned] = (await Promise.all([loansOf(loan.owner, { employees: [loan.employee] }), loansOf(loan.owner, { employees: [loan.employee], planned: true })])).map(own);
+  return { left, planned };
+}
+
+// Paid back in cash or by transfer. Paying the loan out was an expense, so this is an expense below zero.
+router.post('/:id/repay', route(async (req) => {
+  const loan = await find(req, 'given');
+  const amount = Math.round(Number(req.body.amount));
+  if (!(amount >= 1)) throw fail(400, 'Enter the amount.');
+  const day = readDay(req.body.day);
+  if (day < loan.givenOn) throw fail(400, 'This is before the money was paid out.');
+  const { left, planned } = await openPart(loan);
+  if (amount > planned) throw fail(400, planned < left ? `A salary that is not paid yet already takes a part, so only Rs ${planned.toLocaleString('en-US')} is open.` : `Only Rs ${left.toLocaleString('en-US')} is left.`);
+  await assertOpen(req.companyOwnerId, day);
+  const where = await readAccount(req.companyOwnerId, req.body, 'PKR');
+  const expense = new Expense({ owner: req.companyOwnerId, createdBy: req.user._id, title: `Paid back: ${loan.employeeName}`.slice(0, 120), category: 'salary', amount: -amount, currency: 'PKR', date: new Date(day), paidOn: day, status: 'paid', origin: 'staff_loan', ...where });
+  await expense.validate();
+  const done = await StaffLoan.updateOne({ _id: loan._id, updatedAt: loan.updatedAt }, { $push: { returns: { day, amount, note: String(req.body.note || '').trim().slice(0, 300), expense: expense._id, by: req.user._id } } });
+  if (!done.modifiedCount) throw fail(409, 'This has just changed. Refresh and look again.');
+  await expense.save();
+  return null;
+}));
+
+router.delete('/:id/repay/:part', route(async (req) => {
+  const loan = await find(req, 'given');
+  const part = loan.returns.id(req.params.part);
+  if (!part) throw fail(404, 'Not found.');
+  if (loan.writtenOff?.amount) throw fail(409, 'The rest of this was written off, so it can no longer change.');
+  await assertOpen(req.companyOwnerId, part.day);
+  await StaffLoan.updateOne({ _id: loan._id }, { $pull: { returns: { _id: part._id } } });
+  await Expense.deleteOne({ _id: part.expense });
+  return null;
+}));
+
+// Giving up on the rest is a loss for the company, so it needs the last word and a reason.
+router.post('/:id/write-off', finalSay, route(async (req) => {
+  const loan = await find(req, 'given');
+  checkDecider(req.user, loan.employee);
+  const reason = String(req.body.reason || '').trim();
+  if (!reason) throw fail(400, 'Say why the rest is not coming back.');
+  const { left, planned } = await openPart(loan);
+  if (!left) throw fail(409, 'Nothing is left to repay.');
+  if (planned < left) throw fail(409, 'A salary that is not paid yet still takes a part. Pay it, or take that part off first.');
+  const day = todayKey();
+  await assertOpen(req.companyOwnerId, day);
+  const done = await StaffLoan.updateOne({ _id: loan._id, updatedAt: loan.updatedAt }, { $set: { writtenOff: { amount: left, day, reason, by: req.user._id } } });
+  if (!done.modifiedCount) throw fail(409, 'This has just changed. Refresh and look again.');
   return null;
 }));
 
