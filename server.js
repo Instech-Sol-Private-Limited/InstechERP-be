@@ -28,6 +28,7 @@ app.use('/api/bd/connects', require('./routes/bd/connects'));
 app.use(['/api/avatars', '/api/soldiers'], require('./routes/avatars'));
 app.use('/api/documents', require('./routes/documents'));
 app.use('/api/my-documents', require('./routes/myDocuments'));
+app.use('/api/ai', require('./routes/ai'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -81,6 +82,7 @@ app.use('/api/bd', require('./routes/bd'));
 app.use('/api/notes', require('./routes/delivery/notes'));
 app.use('/api/requests', require('./routes/requests'));
 app.use('/api/management', require('./routes/management'));
+app.use('/api/founder', require('./routes/founder'));
 app.use('/api/corrections', require('./routes/corrections'));
 app.use('/api/account', require('./routes/account'));
 app.use('/api/portal', require('./routes/portal'));
@@ -127,7 +129,9 @@ mongoose
   .then(() => {
     console.log('✅ MongoDB connected');
     require('./automation/engine').start();
+    require('./utils/founder/weekly').start();
     require('./automation/flows').installAll().catch((err) => console.error('Department flows:', err));
+    require('./utils/ai/analysis').start();
     app.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
     });
