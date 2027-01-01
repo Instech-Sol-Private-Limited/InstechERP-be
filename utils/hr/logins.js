@@ -7,6 +7,7 @@ const Designation = require('../../models/Designation');
 const Employee = require('../../models/Employee');
 const User = require('../../models/User');
 const { MANAGER_ROLES, hasFullAccess, isPortalRole } = require('../roles');
+const { emitEvent } = require('../events');
 const { fail, same } = require('./access');
 const { openFor } = require('./companyEmail');
 
@@ -51,8 +52,12 @@ async function createLogin({ employee, actor, signInEmail }) {
     throw err;
   }
   await openFor(employee, user);
+  if (!now) loginEvent('waiting', user, { by: actor._id, actor });
   return now ? { state: 'ready', ...credentials(user, password) } : { state: 'waiting', email, role };
 }
+
+// HR hears how it ended; whoever decides is told that something waits.
+const loginEvent = (what, user, { by, actor = null }) => emitEvent(`hr.login.${what}`, { owner: user.companyOwner, actor: actor?._id || null, employee: user.employee, record: { kind: 'login', id: user._id, label: user.name }, data: {}, people: { asker: by } });
 
 // Creates the login for a new employee. A login that can't be made never stops the hiring: the reason comes back instead.
 const openLogin = (what) => createLogin(what).catch((err) => {
@@ -87,6 +92,7 @@ async function followDesignation({ employee, designation, actor }) {
     if (user.role === role) user.accessRequest = null;
     else user.accessRequest = { role, fresh: !!user.accessRequest?.fresh, by: actor._id, at: new Date() };
     await user.save();
+    if (user.accessRequest?.role) loginEvent('waiting', user, { by: actor._id, actor });
     return user.accessRequest?.role ? { state: 'waiting', email: user.email, role } : null;
   }
   await checkTeam(user, role);
@@ -109,12 +115,13 @@ async function answerRequest(user, { approve, role }) {
   if (!approve) {
     user.accessRequest = null; // a new login stays off, and HR can still open it as a plain employee
     await user.save();
+    loginEvent('declined', user, { by: request.by });
     return { state: 'declined', email: user.email, role: user.role };
   }
   if (role !== request.role) throw fail(409, 'The request has changed. Refresh and look again.');
   if (employee?.status !== 'active') throw fail(409, 'This person is not an active employee any more.');
   await checkTeam(user, role);
-  const { fresh } = request;
+  const { fresh, by } = request;
   user.accessRequest = null;
   let password = raise(user, employee, role);
   if (fresh) {
@@ -122,6 +129,7 @@ async function answerRequest(user, { approve, role }) {
     password = giveOneTimePassword(user, employee);
   }
   await user.save();
+  loginEvent('approved', user, { by });
   return { state: password ? 'ready' : 'changed', ...credentials(user, password) };
 }
 

@@ -11,6 +11,8 @@ const ProjectAssignment = require('../models/ProjectAssignment');
 const User = require('../models/User');
 const { getCurrencySetting, toPKR, toUSD } = require('../utils/currency');
 const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
+const { todayKey } = require('../utils/calendar');
+const { FINISHED, keyOf } = require('../utils/projects/progress');
 const { rangeFromQuery, groupKey } = require('../utils/reporting');
 
 router.use(protect, restrictTo('superadmin', 'admin', 'accountant'), requirePermission('reports'));
@@ -93,7 +95,15 @@ router.get('/enterprise', async (req, res, next) => {
     countedExpenses.forEach((e) => { expenseByCategory[e.category] = (expenseByCategory[e.category] || 0) + toPKR(e.amount || 0, e.currency || 'PKR', rate); });
     const payrollByDepartment = {};
     countedPayrolls.forEach((p) => { payrollByDepartment[p.department || 'General'] = (payrollByDepartment[p.department || 'General'] || 0) + toPKR(p.netSalary || 0, p.currency || 'PKR', rate); });
-    const projectHealth = projects.reduce((acc, p) => { const k = p.healthStatus || 'on_track'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});
+    // The same rule as on the project pages: past its deadline and not delivered is late, unless it is worse than that.
+    const today = todayKey();
+    const healthOf = (p) => {
+      if (p.status !== 'active') return p.status;
+      if (FINISHED.includes(p.deliveryStage)) return 'delivered';
+      const health = p.healthStatus || 'on_track';
+      return health === 'on_track' && p.deadline && keyOf(p.deadline) < today ? 'late' : health;
+    };
+    const projectHealth = projects.reduce((acc, p) => { const k = healthOf(p); acc[k] = (acc[k] || 0) + 1; return acc; }, {});
 
     res.json({
       success: true,

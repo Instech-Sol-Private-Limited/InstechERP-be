@@ -7,6 +7,8 @@ const { protect, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, toPKR, toUSD, normalizeCurrency } = require('../utils/currency');
 const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { containsText } = require('../utils/query');
+const { runsAccounts } = require('../utils/accounts/access');
+const { readAccount } = require('../utils/accounts/ledger');
 const { assertOpen } = require('../utils/accounts/periods');
 
 router.use(protect, requirePermission('expenses'));
@@ -93,7 +95,10 @@ router.post('/', checkCategory, [
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
     const data = Object.fromEntries(FIELDS.filter((k) => req.body[k] !== undefined).map((k) => [k, req.body[k]]));
     await assertOpen(req.companyOwnerId, data.date ? new Date(data.date) : new Date());
-    const expense = await Expense.create({ ...data, currency: normalizeCurrency(req.body.currency, 'PKR'), owner: req.companyOwnerId, createdBy: req.user._id, amount: Number(req.body.amount) });
+    const currency = normalizeCurrency(req.body.currency, 'PKR');
+    // Accounts can say right away where the money came from. Anyone else leaves that to them.
+    const where = runsAccounts(req.user) && data.status !== 'pending' ? await readAccount(req.companyOwnerId, req.body, currency) : {};
+    const expense = await Expense.create({ ...data, ...where, currency, owner: req.companyOwnerId, createdBy: req.user._id, amount: Number(req.body.amount) });
     res.status(201).json({ success: true, data: expense });
   } catch (err) { next(err); }
 });
@@ -113,6 +118,7 @@ router.patch('/:id', checkCategory, async (req, res, next) => {
     // The amount on the account was typed for the old amount.
     if (before.accountAmount !== null && before.accountAmount !== undefined && (updates.amount !== undefined || updates.currency !== undefined)) Object.assign(updates, { account: null, accountAmount: null });
     if (updates.status === 'pending' && before.status === 'paid') Object.assign(updates, { paidOn: null, taxWithheld: 0, account: null, accountAmount: null });
+    if (runsAccounts(req.user) && req.body.account !== undefined && (updates.status || before.status) === 'paid') Object.assign(updates, await readAccount(req.companyOwnerId, req.body, updates.currency || before.currency || 'PKR'));
     const expense = await Expense.findOneAndUpdate(mine, updates, { new: true, runValidators: true });
     if (!expense) return res.status(404).json({ success: false, message: 'Expense not found.' });
     res.json({ success: true, data: expense });

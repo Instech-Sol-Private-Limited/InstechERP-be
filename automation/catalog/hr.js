@@ -15,7 +15,8 @@ const text = (key, label) => ({ key, label, type: 'text' });
 const position = text('position', 'Position');
 const category = choice('category', 'Category', Policy.CATEGORIES);
 
-const RECRUITMENT = { group: 'Recruitment', recordLabel: 'Candidate', link: '/dashboard/hiring', about: 'none' };
+const RECRUITMENT = { group: 'Recruitment', recordLabel: 'Candidate', link: '/hr?tab=recruitment', roleLinks: { project_manager: '/dashboard/hiring', bd_manager: '/dashboard/hiring', accountant: '/dashboard/hiring', admin: '/dashboard/hiring' }, about: 'none' };
+const OFFER = { ...RECRUITMENT, fields: [position], people: [{ key: 'preparer', label: 'Whoever prepared it' }] };
 const REQUESTER = [{ key: 'requester', label: 'The person who asked' }];
 const INTERVIEWER = [{ key: 'interviewer', label: 'The interviewers' }];
 // Managers outside HR have their own page for steps, and read policies in the portal.
@@ -27,6 +28,8 @@ const AUDIENCE = [{ key: 'audience', label: 'Everyone the policy is for' }];
 const LEAVING = { group: 'Leaving', recordLabel: null, link: '/hr?tab=offboarding', roleLinks: managersGo('/dashboard/steps') };
 const POLICIES = { group: 'Policies', recordLabel: 'Policy', link: '/hr?tab=policies', portalLink: '/portal?tab=policies', roleLinks: managersGo('/portal?tab=policies') };
 
+const LOGIN = { group: 'Logins', recordLabel: null, fields: [], people: [{ key: 'asker', label: 'Whoever asked for it' }], link: '/dashboard/superadmin?show=waiting', roleLinks: { ...managersGo(''), hr: '/hr?tab=employees' } };
+
 const person = (e) => ({ kind: 'employee', id: e._id, label: e.employeeName });
 const onDay = (day) => ({ $gte: new Date(`${day}T00:00:00.000Z`), $lt: new Date(`${day}T23:59:59.999Z`) });
 
@@ -35,6 +38,7 @@ module.exports = {
     { key: 'hr.opening.requested', label: 'Someone asks for a new position', fields: [text('department', 'Department')], people: REQUESTER, ...RECRUITMENT, recordLabel: 'Position' },
     { key: 'hr.opening.passed', label: 'A position needs the final approval', fields: [text('department', 'Department')], people: REQUESTER, ...RECRUITMENT, recordLabel: 'Position' },
     { key: 'hr.opening.approved', label: 'A position is opened', fields: [text('department', 'Department')], people: REQUESTER, ...RECRUITMENT, recordLabel: 'Position' },
+    { key: 'hr.opening.rejected', label: 'A position is turned down', fields: [text('department', 'Department')], people: REQUESTER, ...RECRUITMENT, recordLabel: 'Position' },
     { key: 'hr.candidate.added', label: 'A candidate is added', fields: [position, choice('source', 'Source', Candidate.SOURCES)], ...RECRUITMENT },
     { key: 'hr.candidate.stage_changed', label: 'A candidate moves to a new stage', fields: [choice('stage', 'Stage', STAGES), position], ...RECRUITMENT },
     { key: 'hr.interview.scheduled', label: 'An interview is planned', fields: [position, { key: 'date', label: 'Date', type: 'date' }], people: INTERVIEWER, ...RECRUITMENT },
@@ -45,7 +49,14 @@ module.exports = {
         return rows.flatMap((c) => c.interviews.filter((i) => i.status === 'planned' && todayKey(i.at) === day).map((i) => ({ employee: null, record: { kind: 'candidate', id: c._id, label: c.name }, data: { position: c.opening?.title || '' }, people: { interviewer: i.interviewers } })));
       },
     },
+    { ...OFFER, key: 'hr.offer.waiting', label: 'A job offer needs approval' },
+    { ...OFFER, key: 'hr.offer.approved', label: 'A job offer is approved' },
+    { ...OFFER, key: 'hr.offer.returned', label: 'A job offer is sent back' },
     { key: 'hr.candidate.hired', label: 'A candidate is hired', fields: [position, { key: 'joiningDate', label: 'Joining date', type: 'date' }], ...RECRUITMENT, about: undefined, recordLabel: null },
+
+    { ...LOGIN, key: 'hr.login.waiting', label: 'A login or role needs approval' },
+    { ...LOGIN, key: 'hr.login.approved', label: 'A login or role is approved' },
+    { ...LOGIN, key: 'hr.login.declined', label: 'A login or role is not approved' },
 
     { key: 'hr.onboarding.started', label: 'Onboarding starts', fields: [{ key: 'date', label: 'Joining date', type: 'date' }], ...JOINING },
     { key: 'hr.onboarding.completed', label: 'Onboarding is complete', fields: [], ...JOINING },
@@ -74,6 +85,7 @@ module.exports = {
     },
 
     { key: 'hr.policy.sent_for_approval', label: 'A policy is sent for approval', fields: [category], ...POLICIES, about: 'none' },
+    { key: 'hr.policy.returned', label: 'A policy is sent back', fields: [category], people: [{ key: 'writer', label: 'Whoever wrote it' }], ...POLICIES, about: 'none' },
     { key: 'hr.policy.published', label: 'A policy is published', fields: [category], people: AUDIENCE, ...POLICIES, about: 'none' },
     { key: 'hr.policy.acknowledged', label: 'Someone confirms a policy', fields: [category], ...POLICIES },
     {

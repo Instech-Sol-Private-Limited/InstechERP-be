@@ -11,13 +11,16 @@ const GROUPS = [
     ['flow-money-yes', 'Approvers', 'Accounts'], ['flow-money-no', 'Approvers', 'Whoever asked'], ['flow-late-report', 'Managers', 'Super Admin'],
   ]],
   ['HR, managers and Accounts', 'Joining, leaving, leave and salaries', [
-    ['flow-position-asked', 'Managers', 'HR'], ['flow-position-passed', 'HR', 'Operations'], ['flow-position-open', 'Operations', 'Manager and HR'], ['hr-interview', 'HR', 'Interviewers'],
+    ['flow-position-asked', 'Managers', 'HR'], ['flow-position-passed', 'HR', 'Operations'], ['flow-position-open', 'Operations', 'Manager and HR'], ['flow-position-no', 'HR and Operations', 'Manager'], ['hr-interview', 'HR', 'Interviewers'],
+    ['flow-offer', 'HR', 'Operations'], ['flow-offer-yes', 'Operations', 'HR'], ['flow-offer-no', 'Operations', 'HR'], ['flow-login', 'HR', 'Operations and Super Admin'], ['flow-login-yes', 'Operations', 'HR'], ['flow-login-no', 'Operations', 'HR'],
     ['flow-joining', 'HR', 'Manager and Accounts'], ['hr-step', 'HR', 'Whoever has the step'], ['hr-probation', 'HR', 'Manager'], ['flow-leaving', 'HR', 'Manager, Accounts, Operations'],
-    ['flow-leave-tasks', 'HR', 'Project managers'], ['flow-policy', 'HR', 'Operations'], ['hr-policy', 'HR', 'Everybody'], ['flow-salary-attendance', 'Accounts', 'HR'], ['payroll-reminder', 'The calendar', 'Accounts'],
+    ['flow-leave-tasks', 'HR', 'Project managers'], ['flow-policy', 'HR', 'Operations'], ['flow-policy-back', 'Operations', 'HR'], ['hr-policy', 'HR', 'Everybody'], ['flow-salary-attendance', 'Accounts', 'HR'], ['payroll-reminder', 'The calendar', 'Accounts'],
   ]],
   ['Accounts and Operations', 'What needs the last yes, and what can be paid after it', [
-    ['flow-sheet-sent', 'Accounts', 'Operations'], ['flow-sheet-back', 'Operations', 'Accounts'], ['flow-sheet-yes', 'Operations', 'Accounts'], ['accounts-approve', 'Accounts', 'Operations'], ['flow-bill-yes', 'Operations', 'Accounts'],
-    ['flow-loan', 'Accounts', 'Operations'], ['flow-settlement', 'Accounts', 'Operations'], ['flow-settled', 'Accounts', 'HR'], ['flow-month', 'Accounts', 'Operations'],
+    ['flow-sheet-sent', 'Accounts', 'Operations'], ['flow-sheet-back', 'Operations', 'Accounts'], ['flow-sheet-yes', 'Operations', 'Accounts'], ['accounts-approve', 'Accounts', 'Operations'], ['flow-bill-yes', 'Operations', 'Accounts'], ['flow-bill-no', 'Operations', 'Accounts'],
+    ['flow-loan', 'Accounts', 'Operations'], ['flow-loan-yes', 'Operations', 'Accounts'], ['flow-loan-no', 'Operations', 'Accounts'],
+    ['flow-borrowed', 'Accounts', 'Operations'], ['flow-borrowed-yes', 'Operations', 'Accounts'], ['flow-borrowed-no', 'Operations', 'Accounts'], ['accounts-borrowed', 'The calendar', 'Accounts'],
+    ['flow-settlement', 'Accounts', 'Operations'], ['flow-settlement-yes', 'Operations', 'Accounts'], ['flow-settlement-no', 'Operations', 'Accounts'], ['flow-settled', 'Accounts', 'HR'], ['flow-month', 'Accounts', 'Operations'], ['flow-month-back', 'Operations', 'Accounts'],
     ['accounts-invoice', 'The calendar', 'Accounts'], ['accounts-bill', 'The calendar', 'Accounts'], ['accounts-tax', 'The calendar', 'Accounts'],
   ]],
   ['BD, project managers and clients', 'From a won client to the next project', [
@@ -27,7 +30,7 @@ const GROUPS = [
   ['Project managers and developers', 'Tasks, checks, bugs and releases', [
     ['pm-assigned', 'Project managers', 'Developer'], ['pm-due', 'The calendar', 'Developer'], ['pm-blocked', 'Developer', 'Project managers'], ['pm-check', 'Developer', 'Project managers'], ['pm-returned', 'Project managers', 'Developer'],
     ['dev-review', 'Developer', 'Reviewer'], ['dev-changes', 'Reviewer', 'Developer'], ['dev-approved', 'Reviewer', 'Developer'], ['dev-critical', 'Developer', 'Project managers and Operations'],
-    ['dev-release', 'Developer', 'Project managers'], ['dev-go', 'Project managers', 'Developer'], ['dev-problem', 'Developer', 'Project managers and Operations'],
+    ['dev-release', 'Developer', 'Project managers'], ['dev-go', 'Project managers', 'Developer'], ['flow-release-back', 'Project managers', 'Developer'], ['dev-problem', 'Developer', 'Project managers and Operations'],
   ]],
 ];
 const FLOWS = GROUPS.flatMap(([group, , rows]) => rows.map(([key, from, to]) => ({ key, group, from, to, template: catalog.templates.find((t) => t.key === key) })));
