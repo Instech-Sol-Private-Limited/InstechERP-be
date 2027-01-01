@@ -7,6 +7,8 @@ const User = require('../../models/User');
 const WelcomeSetting = require('../../models/WelcomeSetting');
 const hostinger = require('../mail/hostinger');
 const { decrypt, encrypt } = require('../mail/secrets');
+const company = require('../company');
+const { PORTAL_ROLES, hasFullAccess } = require('../roles');
 const { fail, runsHr } = require('./access');
 const { queueInvite } = require('./slackInvites');
 
@@ -28,17 +30,26 @@ function keyOf(setting) {
 // Meets Hostinger's rules whatever the draw: a capital, a small letter, a number and a sign.
 const newPassword = () => `${crypto.randomBytes(18).toString('base64url')}aA7!`;
 
+// The domain of every company email, also before Hostinger is connected.
+const domainOf = (setting) => (setting?.hostingerKey && setting.domain) || company.email.split('@')[1];
+
+function readLocalPart(employee, localPart, actor) {
+  const name = String(localPart || '').trim().toLowerCase();
+  if (!runsHr(actor)) throw fail(403, 'Only HR can set company emails.');
+  if (employee.status !== 'active') throw fail(409, 'Only active employees get a company email.');
+  if (name.length > 50 || !LOCAL_PART.test(name)) throw fail(400, 'The part before the @ can have small letters, numbers, dots, dashes and underscores, and starts and ends with a letter or number.');
+  return name;
+}
+const takenBySomebody = async ({ owner, _id }, address) => (await Employee.exists({ owner, companyEmail: address, _id: { $ne: _id } })) || (await User.exists({ email: address, employee: { $ne: _id } }));
+
 async function create({ employee, localPart, actor }) {
   const owner = employee.owner;
-  const name = String(localPart || '').trim().toLowerCase();
-  if (!runsHr(actor)) throw fail(403, 'Only HR can create company emails.');
-  if (employee.status !== 'active') throw fail(409, 'Only active employees get a company email.');
+  const name = readLocalPart(employee, localPart, actor);
   if (employee.companyEmail) throw fail(409, `They already have ${employee.companyEmail}.`);
-  if (name.length > 50 || !LOCAL_PART.test(name)) throw fail(400, 'The part before the @ can have small letters, numbers, dots, dashes and underscores, and starts and ends with a letter or number.');
   const setting = await settingFor(owner);
   const key = keyOf(setting);
   const address = `${name}@${setting.domain}`;
-  const taken = (await Mailbox.exists({ owner, address })) || (await Employee.exists({ owner, companyEmail: address })) || (await User.exists({ email: address, employee: { $ne: employee._id } }));
+  const taken = (await Mailbox.exists({ owner, address })) || (await takenBySomebody(employee, address));
   if (taken) throw fail(409, `${address} is already in use. Choose another one.`);
   const user = await User.findOne({ employee: employee._id }).select('_id').lean();
   const own = user && (await Mailbox.findOne({ owner, shared: false, people: user._id }).select('address').lean());
@@ -46,7 +57,7 @@ async function create({ employee, localPart, actor }) {
 
   const password = newPassword();
   const made = await hostinger.createMailbox(key, setting.orderId, name, password).catch((err) => {
-    if (err.hostinger === 409) throw fail(409, `${address} already exists at Hostinger. Choose another one.`);
+    if (err.hostinger === 409) throw fail(409, `${address} already exists at Hostinger. If it is theirs, choose the option for an email that exists. Otherwise use another one.`);
     if (err.uncertain) throw fail(502, `Hostinger did not answer, so it is not certain that ${address} was made. Look in Hostinger before you try again.`);
     throw err;
   });
@@ -56,11 +67,39 @@ async function create({ employee, localPart, actor }) {
   return { employee: saved, result: { state: 'created', address, slack } };
 }
 
+// An address that exists already. The ERP has no password for it, so they connect it themselves under Email.
+async function useExisting({ employee, localPart, actor, invite }) {
+  const owner = employee.owner;
+  const name = readLocalPart(employee, localPart, actor);
+  if (employee.companyEmail && !employee.companyEmailTyped) throw fail(409, `The ERP made ${employee.companyEmail} for them, so it stays.`);
+  const setting = await settingFor(owner);
+  const address = `${name}@${domainOf(setting)}`;
+  const user = await User.findOne({ employee: employee._id }).select('email role').lean();
+  const theirs = await Mailbox.findOne({ owner, address, shared: false }).select('people').lean();
+  if ((await takenBySomebody(employee, address)) || (theirs && !theirs.people.some((p) => String(p) === String(user?._id)))) throw fail(409, `${address} already belongs to somebody else in the ERP.`);
+  if (setting?.hostingerKey) {
+    // A typing mistake is found here. When Hostinger does not answer, HR's word counts.
+    const exists = await hostinger.mailboxExists(keyOf(setting), setting.orderId, address).catch(() => true);
+    if (!exists) throw fail(404, `${address} does not exist at Hostinger. Check the spelling, or create it as a new email.`);
+  }
+  // A correction also moves the login that was made with the old address.
+  const before = employee.companyEmail;
+  const moves = before && before !== address && user?.email === before;
+  if (moves && !PORTAL_ROLES.includes(user.role) && !hasFullAccess(actor)) throw fail(403, 'They sign in to a staff account with this email. Ask the Operations Manager or the Super Admin to change it.');
+  if (moves) await User.updateOne({ _id: user._id }, { email: address });
+  const saved = await Employee.findByIdAndUpdate(employee._id, { companyEmail: address, companyEmailTyped: true, ...((!employee.email || employee.email === before) && { email: address }), ...(before !== address && { slackInvite: null }) }, { new: true });
+  return { employee: saved, result: { state: 'existing', address, slack: invite ? await queueInvite(saved) : undefined } };
+}
+
+// `kind` is "new" or "existing".
+const giveEmail = ({ kind, ...what }) => (kind === 'existing' ? useExisting(what) : create(what));
+
 // Never stops the hiring: what went wrong comes back in the answer, and HR can try again from the profile.
-async function tryCreate({ employee, localPart, actor }) {
-  if (!localPart) return { employee, result: null };
+// `wanted` is { kind, localPart }, or nothing when they get no company email now.
+async function tryEmail({ employee, wanted, actor }) {
+  if (!wanted?.localPart) return { employee, result: null };
   try {
-    return await create({ employee, localPart, actor });
+    return await giveEmail({ employee, kind: wanted.kind, localPart: wanted.localPart, actor, invite: true });
   } catch (err) {
     if (!err.status) console.error(err.stack);
     return { employee: (await Employee.findById(employee._id)) || employee, result: { state: 'failed', reason: err.status ? err.message : 'Something went wrong in the ERP.' } };
@@ -80,4 +119,4 @@ async function changePassword(box, password) {
   return true;
 }
 
-module.exports = { changePassword, create, keyOf, openFor, sealKey, settingFor, tryCreate };
+module.exports = { changePassword, domainOf, giveEmail, keyOf, openFor, sealKey, settingFor, tryEmail };
