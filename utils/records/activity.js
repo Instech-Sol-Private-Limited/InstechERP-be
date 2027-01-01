@@ -2,7 +2,7 @@
 const mongoose = require('mongoose');
 const { context } = require('../logs/context');
 
-// Written by the ERP all day long. What is added or changed there is no activity of anybody; deleting still is.
+// Written by the ERP all day long. What is added or changed there is no activity of anybody; deleting and restoring still are.
 const QUIET = ['Notification', 'Punch', 'MailLog', 'AiUse', 'AutomationRun', 'CompanySnapshot', 'AvatarMonth'];
 const LOGS = ['ActivityLog', 'SystemLog'];
 // Changes along with everything, or several times a minute.
@@ -32,14 +32,15 @@ function clean(value, key = '', schema = null) {
   if (Buffer.isBuffer(value) || value._bsontype === 'Binary') return '(file)';
   if (typeof value === 'string') return value.startsWith('data:') ? '(picture)' : value.length > LONG ? `${value.slice(0, LONG)}…` : value;
   if (Array.isArray(value)) return value.map((v) => clean(v, key));
-  if (isPlain(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clean(v, k)]));
+  if (isPlain(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, nothing(v) ? v ?? null : clean(v, k)]));
   return value;
 }
 
 const keyed = (list) => list.length > 0 && list.every((v) => isPlain(v) && v._id);
 
-// [{ path, kind: 'set' | 'added' | 'removed', before, after }]. Only what is different.
-function differences(before, after, { schema, skip = [], path = '', name = '' } = {}) {
+// `ids` says which records inside the record it is about, from the outside in.
+// [{ path, ids, kind: 'set' | 'added' | 'removed', before, after }]. Only what is different.
+function differences(before, after, { schema, skip = [], path = '', name = '', ids = [] } = {}) {
   const changes = [];
   for (const key of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
     if (skip.includes(key) || (path && key === '_id')) continue;
@@ -47,16 +48,16 @@ function differences(before, after, { schema, skip = [], path = '', name = '' } 
     if (same(old, now)) continue;
     const at = path ? `${path}.${key}` : key;
     const shown = (v) => clean(v, key, path ? null : schema);
-    const more = name ? { name } : {};
+    const more = { ...(name && { name }), ...(ids.length && { ids }) };
     if (shown(old) === HIDDEN || shown(now) === HIDDEN) changes.push({ path: at, kind: 'set', before: nothing(old) ? null : HIDDEN, after: nothing(now) ? null : HIDDEN, ...more });
-    else if (isPlain(old) && isPlain(now)) changes.push(...differences(old, now, { path: at, name }));
+    else if (isPlain(old) && isPlain(now)) changes.push(...differences(old, now, { path: at, name, ids }));
     else if (Array.isArray(old) && Array.isArray(now) && (keyed(old) || keyed(now)) && [old, now].every((l) => !l.length || keyed(l))) {
       const was = new Map(old.map((v) => [String(v._id), v]));
       const is = new Map(now.map((v) => [String(v._id), v]));
       for (const [id, v] of was) if (!is.has(id)) changes.push({ path: at, kind: 'removed', before: shown(v), after: null, ...more });
       for (const [id, v] of is) {
         if (!was.has(id)) changes.push({ path: at, kind: 'added', before: null, after: shown(v), ...more });
-        else changes.push(...differences(was.get(id), v, { path: at, name: labelOf(v) }));
+        else changes.push(...differences(was.get(id), v, { path: at, name: labelOf(v), ids: [...ids, v._id] }));
       }
     } else if (Array.isArray(old) && Array.isArray(now)) {
       const [was, is] = [new Set(old.map(textOf)), new Set(now.map(textOf))];
@@ -91,7 +92,15 @@ function privateTo(name, doc) {
   if (name === 'MailTemplate' && doc.audience === 'me') return doc.createdBy || null;
   return null;
 }
-const ownerOf = (name, doc) => (name === 'User' ? doc.companyOwner || doc.createdBy || doc._id : doc.owner || (['Project', 'Payment'].includes(name) ? doc.user : null));
+const companyOf = (user) => (user.role === 'superadmin' ? user._id : user.companyOwner || user.createdBy || user._id);
+async function ownerOf(name, doc) {
+  if (name === 'User') return companyOf(doc);
+  if (doc.owner || !['Project', 'Payment'].includes(name) || !doc.user) return doc.owner || null;
+  // These only know who added them, which can be anybody in the company.
+  if (context().owner) return context().owner;
+  const user = await mongoose.connection.db.collection('users').findOne({ _id: doc.user }, { projection: { role: 1, companyOwner: 1, createdBy: 1 } });
+  return user ? companyOf(user) : doc.user;
+}
 
 const COLLECTION = 'activitylogs';
 // The log never stops the work it writes about. What could not be written is in the system log.
@@ -106,7 +115,7 @@ async function save(entries) {
 // pairs: [[record before, record after], ...]
 async function noteChanges(model, action, pairs) {
   const name = model.modelName;
-  if (LOGS.includes(name) || (action !== 'deleted' && !follows(model)) || !pairs.length) return;
+  if (LOGS.includes(name) || (!['deleted', 'restored'].includes(action) && !follows(model)) || !pairs.length) return;
   const skip = [...SKIP, ...(SKIP_IN[name] || [])];
   const groups = new Map(); // by company and reader
   try {
@@ -115,7 +124,7 @@ async function noteChanges(model, action, pairs) {
       const changes = before && after ? differences(before, after, { schema: model.schema, skip }) : [];
       if (before && after && !changes.length) continue;
       const reader = privateTo(name, doc);
-      const owner = ownerOf(name, doc);
+      const owner = await ownerOf(name, doc); // eslint-disable-line no-await-in-loop
       const key = `${owner}|${reader}`;
       if (!groups.has(key)) groups.set(key, { owner, privateTo: reader, items: [] });
       groups.get(key).items.push({ record: doc._id, label: labelOf(doc), about: aboutOf(name, doc), changes });
@@ -136,6 +145,6 @@ async function noteChanges(model, action, pairs) {
 noteChanges.follows = follows;
 
 // What is not a change of a record, such as a sign-in.
-const noteEvent = (action, { user, label = '', ...more } = {}) => save([{ action, ...(user && { by: user._id, byName: user.name, owner: user.role === 'superadmin' ? user._id : user.companyOwner || user.createdBy || user._id }), items: label ? [{ record: null, label: String(label).slice(0, 120), about: null, changes: [] }] : [], ...more }]);
+const noteEvent = (action, { user, label = '', ...more } = {}) => save([{ action, ...(user && { by: user._id, byName: user.name, owner: companyOf(user) }), items: label ? [{ record: null, label: String(label).slice(0, 120), about: null, changes: [] }] : [], ...more }]);
 
-module.exports = { HIDDEN, SKIP, clean, labelOf, noteChanges, noteEvent };
+module.exports = { HIDDEN, SKIP, clean, labelOf, noteChanges, noteEvent, same };

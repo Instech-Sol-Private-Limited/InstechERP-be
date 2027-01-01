@@ -6,10 +6,10 @@ const activityLogSchema = new mongoose.Schema({
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // the company
   by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // empty: the ERP itself
   byName: { type: String, default: '' }, // as it was then
-  action: { type: String, enum: ['created', 'changed', 'deleted', 'signed_in', 'sign_in_failed', 'signed_out_others', 'flushed'], required: true },
+  action: { type: String, enum: ['created', 'changed', 'deleted', 'restored', 'signed_in', 'sign_in_failed', 'signed_out_others', 'flushed'], required: true },
   model: { type: String, default: '' },
   count: { type: Number, default: 1 }, // records; a long list goes over several entries
-  // { record, label, about: { model, id }, changes: [{ path, kind, before, after }] }, see utils/records/activity.js
+  // { record, label, about: { model, id }, changes: [{ path, ids, kind, before, after }] }, see utils/records/activity.js
   items: { type: [mongoose.Schema.Types.Mixed], default: [] },
   privateTo: { type: mongoose.Schema.Types.ObjectId, default: null }, // what only its writer may read, such as a decision that is not shared
   request: { type: String, default: null }, // the same on everything that one click did, also in the system log

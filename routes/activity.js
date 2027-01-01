@@ -1,5 +1,5 @@
 // What happened in the ERP, for the Super Admin and the Operations Manager: who did what, every deleted record, and
-// what the program itself reported. All of it can only be read.
+// what the program itself reported. The logs can only be read, and a deleted record can be restored.
 const express = require('express');
 const mongoose = require('mongoose');
 const ActivityLog = require('../models/ActivityLog');
@@ -9,6 +9,7 @@ const { addDays, companyTimeToDate, isDateKey } = require('../utils/calendar');
 const { fail, finalSay, route } = require('../utils/hr/access');
 const { rawOf } = require('../utils/records');
 const { kindName, readEntries, readRecord } = require('../utils/records/reading');
+const { companions, restore } = require('../utils/records/restoring');
 
 const router = express.Router();
 router.use(protect, finalSay);
@@ -59,7 +60,7 @@ router.get('/choices', route(async (req) => {
 }));
 
 // One deleted record. Only what the log says was deleted, in this company and for this reader, opens.
-router.get('/deleted/:model/:id', route(async (req) => {
+async function findDeleted(req) {
   const { model, id } = req.params;
   const gone = () => fail(404, 'This record is not among the deleted ones.');
   if (!mongoose.modelNames().includes(model) || !mongoose.isValidObjectId(id)) throw gone();
@@ -67,7 +68,18 @@ router.get('/deleted/:model/:id', route(async (req) => {
   if (!(await ActivityLog.exists({ ...mayRead(req), action: 'deleted', model, 'items.record': _id }))) throw gone();
   const doc = await rawOf(model).findOne({ _id, isDeleted: true });
   if (!doc) throw gone();
-  return readRecord(model, doc);
+  return { model, doc };
+}
+
+router.get('/deleted/:model/:id', route(async (req) => {
+  const { model, doc } = await findDeleted(req);
+  const [record, along] = await Promise.all([readRecord(model, doc), companions(mayRead(req), model, doc._id)]);
+  return { ...record, along };
+}));
+
+router.post('/deleted/:model/:id/restore', route(async (req) => {
+  const { model, doc } = await findDeleted(req);
+  return restore({ owner: req.companyOwnerId, user: req.user, mayRead: mayRead(req), model, _id: doc._id });
 }));
 
 router.get('/system', route(async (req) => {

@@ -55,6 +55,16 @@ function textOf(model, path, value, nameOf) {
   return choicesAt(model, path)?.includes(value) ? words(value) : String(value);
 }
 
+// Which deleted records are still deleted, were restored, or are gone because the ERP was emptied.
+async function statesOf(entries) {
+  const states = new Map();
+  await Promise.all([...new Set(entries.map((e) => e.model))].filter(known).map(async (model) => {
+    const ids = entries.filter((e) => e.model === model).flatMap((e) => e.items.map((i) => i.record));
+    for (const doc of await rawOf(model).find({ _id: { $in: ids } }, { projection: { isDeleted: 1 } }).toArray()) states.set(String(doc._id), doc.isDeleted ? 'deleted' : 'restored');
+  }));
+  return (id) => states.get(String(id)) || 'gone';
+}
+
 async function readEntries(entries) {
   const pairs = [];
   for (const entry of entries) {
@@ -63,11 +73,11 @@ async function readEntries(entries) {
       for (const c of item.changes || []) { idsIn(entry.model, c.path, c.before, pairs); idsIn(entry.model, c.path, c.after, pairs); }
     }
   }
-  const nameOf = await loadNames(pairs);
+  const [nameOf, stateOf] = await Promise.all([loadNames(pairs), statesOf(entries.filter((e) => e.action === 'deleted'))]);
   return entries.map(({ _id, at, by, byName, action, model, count, items, request, ip }) => ({
     _id, at, by, byName, action, model, kind: model ? kindName(model) : '', count, request, ip,
     items: items.map((item) => ({
-      record: item.record, label: item.label, about: item.about && !nameOf(item.about.id).startsWith(item.label || '-') ? nameOf(item.about.id) : '',
+      record: item.record, label: item.label, ...(action === 'deleted' && { state: stateOf(item.record) }), about: item.about && !nameOf(item.about.id).startsWith(item.label || '-') ? nameOf(item.about.id) : '',
       changes: (item.changes || []).map((c) => ({ field: `${fieldName(c.path)}${c.name ? ` (${c.name})` : ''}`, kind: c.kind, before: textOf(model, c.path, c.before, nameOf), after: textOf(model, c.path, c.after, nameOf) })),
     })),
   }));
