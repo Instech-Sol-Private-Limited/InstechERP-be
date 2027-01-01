@@ -138,7 +138,7 @@ router.post('/setup/hide', route(async (req) => { await hideSetup(req.companyOwn
 // ── The home page ───────────────────────────────────────────────────────────
 router.get('/home', route(async (req) => {
   const owner = req.companyOwnerId;
-  const [state, cash, week, decisions, setup] = await Promise.all([health(owner), cashAhead(owner), weekOf(owner), Decision.find(toLookBack(req)).select('title decidedOn lookBackOn').sort('lookBackOn').lean(), setupFor(owner)]);
+  const [state, cash, week, decisions, setup] = await Promise.all([health(owner), cashAhead(owner), weekOf(owner), Decision.find(toLookBack(req)).select('title decidedOn lookBackOn').sort('lookBackOn').lean(), setupFor(owner, req.user)]);
   const goals = await goalsOf(owner, { known: state });
   return {
     today: state.today,

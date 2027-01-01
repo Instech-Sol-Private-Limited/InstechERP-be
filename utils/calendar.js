@@ -47,4 +47,4 @@ const addMonths = (key, months) => {
   return new Date(Date.UTC(year, month - 1 + months, Math.min(day, last))).toISOString().slice(0, 10);
 };
 
-module.exports = { addDays, addMonths, localClock, companyTimeToDate, todayKey, isDateKey, isMonthKey, workingDays };
+module.exports = { TIME_ZONE, addDays, addMonths, localClock, companyTimeToDate, todayKey, isDateKey, isMonthKey, workingDays };
