@@ -12,6 +12,7 @@ const { isSecure } = require('../../utils/requestOrigin');
 const { checkLogin, drop } = require('../../utils/mail/client');
 const { foldersOf, listMessages, move, readFile, readMessage, setFlags, unreadIn } = require('../../utils/mail/messages');
 const { sendMail } = require('../../utils/mail/send');
+const { changePassword } = require('../../utils/hr/companyEmail');
 const { encrypt } = require('../../utils/mail/secrets');
 const providers = require('../../utils/mail/providers');
 
@@ -23,7 +24,7 @@ router.use(express.json());
 router.use('/templates', require('./templates'));
 
 const mine = (req) => ({ owner: req.companyOwnerId, people: req.user._id });
-const forList = ({ _id, address, name, shared, signature, needsPassword, provider }) => ({ _id, address, name, shared, signature, needsPassword, provider });
+const forList = ({ _id, address, name, shared, signature, needsPassword, provider, hostingerId }) => ({ _id, address, name, shared, signature, needsPassword, provider, madeHere: !!hostingerId });
 
 router.get('/', route(async (req) => {
   const secure = isSecure(req);
@@ -117,8 +118,11 @@ router.patch('/boxes/:id', changeable, connecting.limiter, route(async (req) => 
   await box.validate();
   if (req.body.password) {
     const password = readPassword(req);
-    await tryLogin(req, box, password);
+    // For a mailbox the ERP made, this is where its owner chooses the password. Others were changed elsewhere first.
+    if (await changePassword(box, password)) box.passwordSetAt = new Date();
+    else await tryLogin(req, box, password);
     box.set({ secret: encrypt(password, box.address), needsPassword: false });
+    box.markModified('needsPassword'); // the old password may have been refused in the meantime
   }
   await box.save();
   return forList(box);

@@ -55,7 +55,10 @@ async function checkLogin(mailbox, password) {
   }
 }
 
+// Hostinger can need some minutes before a password that the ERP just set works everywhere.
+const SETTLING_MS = 30 * 60 * 1000;
 async function passwordRefused(mailbox) {
+  if (mailbox.passwordSetAt && Date.now() - new Date(mailbox.passwordSetAt) < SETTLING_MS) return fail(503, `${mailbox.address} is still being set up at Hostinger. Please try again in a few minutes.`);
   await Mailbox.updateOne({ _id: mailbox._id, secret: mailbox.secret }, { needsPassword: true });
   return Object.assign(fail(409, `${mailbox.address} needs its password again.`), { code: 'MAILBOX_PASSWORD' });
 }

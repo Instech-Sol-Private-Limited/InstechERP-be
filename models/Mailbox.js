@@ -10,6 +10,10 @@ const mailboxSchema = new mongoose.Schema(
     // Personal: connected by its owner, who is the only one in `people`. Shared: given to `people` by the Super Admin or the Operations Manager.
     shared: { type: Boolean, default: false },
     people: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    // Set when the ERP made this mailbox for somebody. `people` is empty until that person has a login.
+    employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },
+    hostingerId: { type: String, default: '' }, // lets the ERP change its password at Hostinger
+    passwordSetAt: { type: Date, default: null }, // when the ERP last set it there
     signature: { type: String, trim: true, maxlength: 1000, default: '' },
     secret: { type: String, required: true, select: false }, // the password, encrypted (utils/mail/secrets.js)
     needsPassword: { type: Boolean, default: false }, // the mail server or the key no longer accepts what is saved

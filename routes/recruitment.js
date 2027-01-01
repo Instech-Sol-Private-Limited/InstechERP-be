@@ -8,6 +8,7 @@ const { protect, restrictTo } = require('../middleware/auth');
 const { fail, finalSay, hrOnly, pick, route, runsHr, same } = require('../utils/hr/access');
 const { designationNamed, designationsOf } = require('../utils/hr/designations');
 const { startJourney } = require('../utils/hr/journeys');
+const { tryCreate } = require('../utils/hr/companyEmail');
 const { openLogin } = require('../utils/hr/logins');
 const { addMonths, isDateKey, todayKey } = require('../utils/calendar');
 const { emitEvent } = require('../utils/events');
@@ -351,13 +352,15 @@ router.post('/candidates/:id/hire', hrOnly, route(async (req) => {
   }
   claimed.employee = employee._id;
   // The answer has the one-time password, which is not kept anywhere.
+  const made = await tryCreate({ employee, localPart: req.body.createEmail, actor: req.user });
+  employee = made.employee;
   const login = await openLogin({ employee, actor: req.user });
   const journey = await startJourney({ owner: req.companyOwnerId, user: req.user, kind: 'onboarding', employee, date: joiningDate });
   if ((await Candidate.countDocuments({ opening: opening._id, stage: 'hired' })) >= opening.positions) await JobOpening.updateOne({ _id: opening._id }, { status: 'filled', closedAt: now });
   employeeEvent('people.employee_added', employee, { owner: req.companyOwnerId, actor: req.user._id });
   announceStage(req, { candidate: claimed, opening });
   emitEvent('hr.candidate.hired', eventFor(req, claimed, { position: opening.title, joiningDate }));
-  return { employee: employee._id, journey: journey._id, login };
+  return { employee: employee._id, journey: journey._id, login, companyEmail: made.result };
 }));
 
 router.delete('/candidates/:id', hrOnly, route(async (req) => {

@@ -6,6 +6,10 @@ const employeeSchema = new mongoose.Schema(
     employeeName: { type: String, required: [true, 'Employee name is required'], trim: true, maxlength: 90 },
     contactNumber: { type: String, trim: true, default: '' },
     email: { type: String, trim: true, lowercase: true, default: '' },
+    // Made by the ERP at Hostinger (utils/hr/companyEmail.js). `email` above can be a private address.
+    companyEmail: { type: String, trim: true, lowercase: true, default: '' },
+    // null = not invited. While it waits, `next` is when it is tried again (utils/hr/slackInvites.js).
+    slackInvite: { type: new mongoose.Schema({ state: { type: String, enum: ['waiting', 'sent', 'failed'] }, at: Date, tries: Number, next: Date }, { _id: false }), default: null },
     cnic: { type: String, trim: true, default: '' },
     // The person keeps these up to date under My account.
     address: { type: String, trim: true, maxlength: 300, default: '' },
@@ -47,5 +51,6 @@ employeeSchema.index({ owner: 1, employeeName: 1 });
 employeeSchema.index({ owner: 1, deviceUserId: 1 });
 employeeSchema.index({ manager: 1 });
 employeeSchema.index({ designationRef: 1 });
+employeeSchema.index({ 'slackInvite.state': 1, 'slackInvite.next': 1 });
 
 module.exports = mongoose.model('Employee', employeeSchema);
