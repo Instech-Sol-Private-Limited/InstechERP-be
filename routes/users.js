@@ -11,6 +11,9 @@ const Payment = require('../models/Payment');
 const { protect, restrictTo } = require('../middleware/auth');
 const { fail, route } = require('../utils/hr/access');
 const { answerRequest } = require('../utils/hr/logins');
+const { tellUsers } = require('../utils/notify');
+const { companyEmailMessage, isCompanyEmail } = require('../utils/security/companyEmail');
+const { switchOff } = require('../utils/security/twoStep');
 const { STAFF_ROLES, MANAGER_ROLES, isPortalRole } = require('../utils/roles');
 
 router.use(protect, restrictTo('superadmin'));
@@ -44,22 +47,24 @@ router.get('/', async (req, res, next) => {
 router.post('/', checkEmployee, [
   body('name').trim().notEmpty().withMessage('Name is required'),
   body('email').isEmail().withMessage('Valid email is required').normalizeEmail(),
-  body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
+  body('password').isString().isLength({ min: User.MIN_PASSWORD }).withMessage(`Password must be at least ${User.MIN_PASSWORD} characters`),
   body('role').isIn(STAFF_ROLES).withMessage('Choose a staff role. Portal logins are created from the employee record'),
 ], async (req, res, next) => {
   try {
     const errors = validationResult(req);
-    if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
+    if (!errors.isEmpty()) return res.status(400).json({ success: false, message: errors.array()[0].msg, errors: errors.array() });
+    if (!(await isCompanyEmail(req.body.email))) return res.status(400).json({ success: false, message: companyEmailMessage() });
     const existing = await User.findOne({ email: req.body.email });
     if (existing) return res.status(409).json({ success: false, message: 'Email already registered.' });
-    const user = await User.create({ ...req.body, accessRequest: null, mustChangePassword: true, companyOwner: req.companyOwnerId, createdBy: req.user._id, permissions: req.body.permissions || undefined });
+    const user = await User.create({ ...Object.fromEntries(['name', 'email', 'password', 'currency', 'role', 'status', 'employee'].filter((k) => req.body[k] !== undefined).map((k) => [k, req.body[k]])), mustChangePassword: true, companyOwner: req.companyOwnerId, createdBy: req.user._id, permissions: req.body.permissions || undefined });
     res.status(201).json({ success: true, data: user });
   } catch (err) { next(err); }
 });
 
 router.patch('/:id', checkEmployee, [
   body('role').optional().isIn(STAFF_ROLES).withMessage('Choose a staff role'),
-  body('password').optional({ checkFalsy: true }).isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
+  body('password').optional({ checkFalsy: true }).isString().isLength({ min: User.MIN_PASSWORD }).withMessage(`Password must be at least ${User.MIN_PASSWORD} characters`),
+  body('email').optional({ checkFalsy: true }).isEmail().withMessage('Valid email is required').normalizeEmail(),
 ], async (req, res, next) => {
   try {
     const errors = validationResult(req);
@@ -77,11 +82,28 @@ router.patch('/:id', checkEmployee, [
     if (!isPortalRole(target.role)) allowed.push('employee');
     allowed.forEach((k) => { if (req.body[k] !== undefined) target[k] = req.body[k]; });
     if (target.isModified('role') && req.body.permissions === undefined) target.permissions = {}; // fall back to the new role's defaults
+    if (req.body.email && req.body.email !== target.email) {
+      if (!(await isCompanyEmail(req.body.email))) return res.status(400).json({ success: false, message: companyEmailMessage() });
+      if (await User.exists({ email: req.body.email })) return res.status(409).json({ success: false, message: 'Email already registered.' });
+      target.email = req.body.email;
+    }
     if (req.body.password) target.set({ password: req.body.password, mustChangePassword: !target._id.equals(req.user._id), passwordExpiresAt: null });
     await target.save();
     res.json({ success: true, data: target });
   } catch (err) { next(err); }
 });
+
+// For somebody who lost the phone and the recovery codes. Your own goes through My account, with a code.
+router.post('/:id/two-step-off', route(async (req) => {
+  const target = await User.findOne({ _id: req.params.id, ...ofCompany(req) });
+  if (!target) throw fail(404, 'User not found.');
+  if (target._id.equals(req.user._id)) throw fail(403, 'Turn off your own under My account.');
+  if (isProtected(req, target)) throw fail(403, 'Only the Super Admin can change this account.');
+  if (!target.twoStepOn) throw fail(409, 'Two-step sign-in is already off.');
+  await switchOff(target._id);
+  await tellUsers(req.companyOwnerId, [target._id], { title: 'Two-step sign-in was turned off for your login', message: `${req.user.name} did this. If you did not ask for it, tell the Operations Manager.`, link: '/portal?tab=account' });
+  return null;
+}));
 
 // Says yes or no to the role that came with a new designation. A new password comes back once, to hand over.
 router.post('/:id/access', route(async (req) => {

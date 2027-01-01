@@ -1,5 +1,6 @@
 // Letters, contracts, proposals and forms made from a template, and the files that people upload.
 const express = require('express');
+const readJson = require('../../utils/security/json');
 const OfficeDocument = require('../../models/OfficeDocument');
 const { protect } = require('../../middleware/auth');
 const { isDateKey } = require('../../utils/calendar');
@@ -18,7 +19,7 @@ const { findTemplate } = require('../../utils/documents/templates');
 
 const router = express.Router();
 // Pictures and files travel inside the JSON, so the body is only read once somebody has signed in.
-router.use(protect, (req, res, next) => (usesDocuments(req.user) ? next() : next(fail(403, 'Your login does not open documents.'))), express.json({ limit: '25mb' }));
+router.use(protect, (req, res, next) => (usesDocuments(req.user) ? next() : next(fail(403, 'Your login does not open documents.'))), readJson({ limit: '25mb' }));
 router.use('/templates', require('./templates'));
 router.use('/letterheads', require('./letterheads'));
 router.use('/employees', require('./employees'));

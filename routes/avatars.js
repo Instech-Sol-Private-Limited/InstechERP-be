@@ -1,6 +1,7 @@
 // Everybody's card: the rank follows the job, the card of the month (called suit here) follows the points, the level follows the whole time here.
 // The page is called Cards. The address of this route and the names in the database are from when these were avatars.
 const express = require('express');
+const readJson = require('../utils/security/json');
 const mongoose = require('mongoose');
 const Recognition = require('../models/Recognition');
 const Avatar = require('../models/Avatar');
@@ -15,7 +16,7 @@ const { cleanArt } = require('../utils/avatars/art');
 const { ATTENDANCE, RULES, questFor } = require('../utils/avatars/rules');
 
 const router = express.Router();
-router.use(protect, express.json());
+router.use(protect, readJson());
 // Whoever changes something sees it at once.
 router.use((req, res, next) => {
   if (req.method !== 'GET') res.on('finish', () => forget(req.companyOwnerId));

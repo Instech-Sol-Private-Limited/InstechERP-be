@@ -6,7 +6,7 @@ const KEEP = {
   'Attendance device and rules': ['AttendanceDevice', 'AttendanceSetting'],
   'Document templates and letterhead': ['DocTemplate', 'Letterhead'],
   'Email and Slack settings': ['Mailbox', 'MailTemplate', 'WelcomeSetting'],
-  'Company, accounts and AI settings': ['AccountsSetting', 'CurrencySetting', 'TaxDate', 'BdSetting', 'AiSetting', 'AvatarSetting', 'FounderSetting', 'MeetingSetting', 'DeliveryTargets', 'DevelopmentTargets', 'HrTargets'],
+  'Company, accounts and AI settings': ['AccountsSetting', 'CurrencySetting', 'TaxDate', 'BdSetting', 'AiSetting', 'AvatarSetting', 'FounderSetting', 'MeetingSetting', 'SecuritySetting', 'DeliveryTargets', 'DevelopmentTargets', 'HrTargets'],
   Automations: ['Automation'],
 };
 

@@ -10,6 +10,7 @@ const { MANAGER_ROLES, hasFullAccess, isPortalRole } = require('../roles');
 const { emitEvent } = require('../events');
 const { fail, same } = require('./access');
 const { openFor } = require('./companyEmail');
+const { isCompanyEmail } = require('../security/companyEmail');
 
 const PASSWORD_DAYS = 14;
 const LETTERS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // none that look alike
@@ -38,6 +39,7 @@ async function createLogin({ employee, actor, signInEmail }) {
   if (!wanted) return { state: 'no_email' };
   const email = cleanEmail(wanted);
   if (!email) return { state: 'bad_email', email: wanted };
+  if (!(await isCompanyEmail(email))) return { state: 'not_company', email };
   if (await User.exists({ email })) return { state: 'email_taken', email };
   const designation = employee.designationRef && (await Designation.findById(employee.designationRef).select('role').lean());
   const role = designation?.role || 'employee';

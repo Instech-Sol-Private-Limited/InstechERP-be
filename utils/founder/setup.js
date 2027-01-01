@@ -43,6 +43,7 @@ async function setupFor(owner, user) {
     { key: 'pay', label: 'Write down how clients pay you', detail: 'It is printed on every invoice', href: '/accounts?tab=settings', done: !!accounts?.company?.payTo },
     { key: 'paper', label: 'Upload the letterhead', detail: 'Letters and contracts are written on it', href: '/documents/letterhead', done: !!letterhead },
     { key: 'projects', label: 'Add or import the projects', detail: 'With their deadlines and payments', href: '/dashboard/projects', done: !!project },
+    { key: 'twoStep', label: 'Protect your login with your phone', detail: 'A code from your phone besides the password, so a stolen password opens nothing', href: '/portal?tab=account', done: !!user?.twoStepOn },
     ...(user?.role === 'superadmin' ? [{ key: 'meetings', label: 'Choose when people can book you', detail: 'BD books client meetings and managers book talks in these hours', href: '/meetings?hours=1', done: !!hours }] : []),
   ];
   return steps.every((s) => s.done) ? null : steps;

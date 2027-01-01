@@ -34,23 +34,31 @@ const { MANAGER_ROLES, PORTAL_ROLES } = require('../utils/roles');
 const { canSeeSalaries } = require('../utils/salaryAccess');
 const { credentials, followDesignation, giveOneTimePassword, openLogin } = require('../utils/hr/logins');
 const { tryEmail } = require('../utils/hr/companyEmail');
+const { companyEmailMessage, isCompanyEmail } = require('../utils/security/companyEmail');
+const { switchOff } = require('../utils/security/twoStep');
+const { tellUsers } = require('../utils/notify');
 const { employeeEvent } = require('../utils/recordEvents');
 
 // Project managers get the directory only, without salary, bank or identity details.
 const DIRECTORY_FIELDS = 'employeeName designation department supervisor workLocation status';
 const SAFE_SORT = /^-?(employeeName|designation|department|status|createdAt)$/;
 
+// For whoever may see salaries. An account number that somebody else could change would send a salary elsewhere.
+const PAY_DETAILS = ['basicSalary', 'bankName', 'bankAccountNumber', 'bankAccountTitle', 'cnic'];
+
 const hideSalary = (user, employee) => {
   const row = employee.toObject ? employee.toObject() : { ...employee };
-  if (!canSeeSalaries(user)) delete row.basicSalary;
+  if (!canSeeSalaries(user)) PAY_DETAILS.forEach((k) => delete row[k]);
   // Where somebody lives and whom to call is for the people who run HR.
   if (user.role === 'accountant') ['address', 'birthday', 'emergencyName', 'emergencyPhone'].forEach((k) => delete row[k]);
   return row;
 };
 const dropSalaryInput = (req, res, next) => {
-  if (!canSeeSalaries(req.user)) delete req.body.basicSalary;
+  if (!canSeeSalaries(req.user)) PAY_DETAILS.forEach((k) => delete req.body[k]);
   next();
 };
+const FIELDS = ['employeeName','contactNumber','email','cnic','designation','designationRef','department','supervisor','manager','workLocation','dateOfJoining','deviceUserId','worksRemotely','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes','employmentType','address','birthday','emergencyName','emergencyPhone'];
+const pick = (body, keys) => Object.fromEntries(keys.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
 const canManage = restrictTo('superadmin', 'admin', 'hr'); // everyone else with access can only view
 
 router.use(protect, requirePermission('employees'));
@@ -121,8 +129,8 @@ router.get('/', async (req, res, next) => {
     if (req.user.role === 'project_manager') query.select(DIRECTORY_FIELDS);
     const employees = await query;
     if (req.user.role === 'project_manager') return res.json({ success: true, data: employees });
-    const logins = await User.find({ employee: { $in: employees.map((e) => e._id) } }).select('employee email status role mustChangePassword accessRequest').lean();
-    const loginFor = Object.fromEntries(logins.map((l) => [String(l.employee), { email: l.email, status: l.status, role: l.role, waiting: l.accessRequest?.role || null, mustChangePassword: !!l.mustChangePassword, isStaff: !PORTAL_ROLES.includes(l.role) }]));
+    const logins = await User.find({ employee: { $in: employees.map((e) => e._id) } }).select('employee email status role mustChangePassword accessRequest twoStepOn').lean();
+    const loginFor = Object.fromEntries(logins.map((l) => [String(l.employee), { email: l.email, status: l.status, role: l.role, waiting: l.accessRequest?.role || null, mustChangePassword: !!l.mustChangePassword, twoStepOn: !!l.twoStepOn, isStaff: !PORTAL_ROLES.includes(l.role) }]));
     res.json({ success: true, data: employees.map((e) => ({ ...hideSalary(req.user, e), portalAccount: loginFor[e._id] || null })) });
   } catch (err) { next(err); }
 });
@@ -140,8 +148,8 @@ router.post('/', canManage, dropSalaryInput, checkShift, checkManager, checkDevi
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
     // `wantedEmail` is { kind: 'new' or 'existing', localPart: the part before the @ }.
-    const { wantedEmail, companyEmail: _made, companyEmailTyped: _typed, slackInvite: _sent, ...record } = req.body;
-    const added = await Employee.create({ ...record, owner: req.companyOwnerId });
+    const { wantedEmail } = req.body;
+    const added = await Employee.create({ ...pick(req.body, [...FIELDS, 'probationEndsOn']), owner: req.companyOwnerId });
     const { employee, result: companyEmail } = await tryEmail({ employee: added, wanted: wantedEmail, actor: req.user });
     // Without the company email they were meant to get, the login waits: it would be made with a private address.
     const login = companyEmail?.state === 'failed' ? null : await openLogin({ employee, actor: req.user });
@@ -154,9 +162,7 @@ router.post('/', canManage, dropSalaryInput, checkShift, checkManager, checkDevi
 
 router.patch('/:id', canManage, dropSalaryInput, checkShift, checkManager, checkDeviceUser, checkDesignation, async (req, res, next) => {
   try {
-    const allowed = ['employeeName','contactNumber','email','cnic','designation','designationRef','department','supervisor','manager','workLocation','dateOfJoining','deviceUserId','worksRemotely','shift','bankName','bankAccountNumber','bankAccountTitle','basicSalary','status','notes','employmentType','address','birthday','emergencyName','emergencyPhone'];
-    const updates = {};
-    allowed.forEach((k) => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
+    const updates = pick(req.body, FIELDS);
     const before = await Employee.findOne({ _id: req.params.id, owner: req.companyOwnerId }).select('deviceUserId status dateOfJoining').lean();
     const login = before && req.newDesignation ? await followDesignation({ employee: before, designation: req.newDesignation, actor: req.user }) : null;
     const employee = before && await Employee.findOneAndUpdate({ _id: req.params.id, owner: req.companyOwnerId }, updates, { new: true, runValidators: true });
@@ -172,7 +178,8 @@ router.patch('/:id', canManage, dropSalaryInput, checkShift, checkManager, check
 
 // Create the employee's portal login, or change its email, status or role. `newPassword` makes a one-time password,
 // which is in the answer once. The role follows the designation when there is one.
-router.put('/:id/portal-account', canManage, [
+// `twoStepOff` is for somebody who lost the phone and the recovery codes.
+router.put('/:id/portal-account', restrictTo('superadmin', 'hr'), [
   body('email').optional().isEmail().withMessage('Valid email is required').normalizeEmail(),
   body('status').optional().isIn(['active', 'disabled']),
   body('role').optional().isIn(PORTAL_ROLES).withMessage('Choose employee, developer or BD'),
@@ -184,6 +191,7 @@ router.put('/:id/portal-account', canManage, [
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
 
     const { email, status } = req.body;
+    if (email && !(await isCompanyEmail(email))) return res.status(400).json({ success: false, message: companyEmailMessage() });
     const role = employee.designationRef ? undefined : req.body.role;
     let account = await User.findOne({ employee: employee._id });
     if (account && !PORTAL_ROLES.includes(account.role)) return res.status(409).json({ success: false, message: 'This person signs in with a staff account. Change it under Accounts.' });
@@ -211,6 +219,10 @@ router.put('/:id/portal-account', canManage, [
     if (role) account.role = role;
     const password = req.body.newPassword === true ? giveOneTimePassword(account, employee) : null;
     await account.save();
+    if (req.body.twoStepOff === true && account.twoStepOn) {
+      await switchOff(account._id);
+      await tellUsers(req.companyOwnerId, [account._id], { title: 'Two-step sign-in was turned off for your login', message: `${req.user.name} did this. If you did not ask for it, tell the Operations Manager.`, link: '/portal?tab=account' });
+    }
     res.json({ success: true, data: { state: password ? 'ready' : 'changed', status: account.status, ...credentials(account, password) } });
   } catch (err) { next(err); }
 });

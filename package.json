@@ -10,6 +10,7 @@
     "recalculate": "node scripts/recalculate-projects.js",
     "setup-ai": "node scripts/setup-ai.js",
     "flush": "node scripts/flush-database.js",
+    "two-step-off": "node scripts/two-step-off.js",
     "flush:undo": "node scripts/flush-database.js --undo"
   },
   "dependencies": {

@@ -1,5 +1,6 @@
 // AI help with texts, what it learned, its settings, and the analysis of the company for the people with full access.
 const express = require('express');
+const readJson = require('../utils/security/json');
 const AiAnalysis = require('../models/AiAnalysis');
 const AiLesson = require('../models/AiLesson');
 const AiSetting = require('../models/AiSetting');
@@ -25,7 +26,7 @@ const { isSecure } = require('../utils/requestOrigin');
 
 const router = express.Router();
 // A long document is more than the usual 100 kB.
-router.use(protect, express.json({ limit: '500kb' }));
+router.use(protect, readJson({ limit: '500kb' }));
 
 const WHYS = Object.entries(WHY).map(([key, { label }]) => ({ key, label }));
 

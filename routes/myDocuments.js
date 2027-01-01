@@ -1,5 +1,6 @@
 // An employee's own documents: what HR or Accounts sent them, what they handed in, and the files of their projects.
 const express = require('express');
+const readJson = require('../utils/security/json');
 const DeskRequest = require('../models/DeskRequest');
 const DocumentVersion = require('../models/DocumentVersion');
 const Employee = require('../models/Employee');
@@ -18,7 +19,7 @@ router.use(protect, async (req, res, next) => {
     req.me = req.user.employee && (await Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId, status: 'active' }).select('employeeName').lean());
     next(req.me ? undefined : fail(403, 'Your login is not linked to an employee record.'));
   } catch (err) { next(err); }
-}, express.json({ limit: '25mb' }));
+}, readJson({ limit: '25mb' }));
 
 const mine = (req) => ({ owner: req.companyOwnerId, fromEmployee: true, about: 'employee', record: req.me._id });
 

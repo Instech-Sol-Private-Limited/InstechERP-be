@@ -1,6 +1,7 @@
 // Connects that were bought: BD sends each purchase to Accounts with its invoice, and Accounts logs it as an expense.
 // An invoice is larger than other requests, so it is read here, after the sign-in.
 const express = require('express');
+const readJson = require('../../utils/security/json');
 const BdInvoice = require('../../models/BdInvoice');
 const BdMoney = require('../../models/BdMoney');
 const Expense = require('../../models/Expense');
@@ -14,7 +15,7 @@ const { readLink } = require('../../utils/links');
 const { tellDesk, tellUsers } = require('../../utils/notify');
 
 const router = express.Router();
-router.use(protect, paymentsOnly, express.json({ limit: '6mb' }));
+router.use(protect, paymentsOnly, readJson({ limit: '6mb' }));
 const accountsWork = (req, res, next) => (runsAccounts(req.user) ? next() : next(fail(403, 'Accounts logs what was bought.')));
 
 const scope = (req) => ({ kind: 'connects', ...(runsAccounts(req.user) ? { owner: req.companyOwnerId } : mine(req, 'by')) });

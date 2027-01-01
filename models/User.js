@@ -14,11 +14,22 @@ const permissionSchema = new mongoose.Schema({
   timeLogs: { type: Boolean, default: false },
 }, { _id: false });
 
+const MIN_PASSWORD = 10;
+
+// What two-step sign-in needs (utils/security/twoStep.js). It never leaves the server.
+const twoStepSchema = new mongoose.Schema({
+  secret: { type: String, default: '' }, // encrypted
+  waiting: { type: String, default: '' }, // a new one, until the first code from it was right
+  codes: { type: [String], default: [] }, // recovery codes, hashed
+  lastStep: { type: Number, default: 0 }, // a code works once
+  since: { type: Date, default: null },
+}, { _id: false });
+
 const userSchema = new mongoose.Schema(
   {
     name: { type: String, required: [true, 'Name is required'], trim: true, maxlength: [60, 'Name cannot exceed 60 characters'] },
     email: { type: String, required: [true, 'Email is required'], unique: true, lowercase: true, trim: true, match: [/^\S+@\S+\.\S+$/, 'Please provide a valid email'] },
-    password: { type: String, required: [true, 'Password is required'], minlength: [6, 'Password must be at least 6 characters'], select: false },
+    password: { type: String, required: [true, 'Password is required'], minlength: [MIN_PASSWORD, `Password must be at least ${MIN_PASSWORD} characters`], select: false },
     currency: { type: String, default: 'USD', enum: ['USD', 'EUR', 'GBP', 'PKR', 'INR', 'CAD', 'AUD'] },
     avatar: { type: String, default: null },
     role: { type: String, enum: ROLES, default: 'admin' },
@@ -30,6 +41,10 @@ const userSchema = new mongoose.Schema(
     // Somebody else chose the password, so it has to be changed at the first sign-in.
     mustChangePassword: { type: Boolean, default: false },
     passwordExpiresAt: { type: Date, default: null },
+    twoStepOn: { type: Boolean, default: false },
+    twoStep: { type: twoStepSchema, default: null, select: false },
+    // Raised to end every open sign-in of this login.
+    session: { type: Number, default: 0 },
     // A role that waits for the Operations Manager or the Super Admin (utils/hr/logins.js).
     accessRequest: {
       type: new mongoose.Schema({
@@ -75,6 +90,7 @@ userSchema.pre('validate', function (next) {
 userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) return next();
   this.password = await bcrypt.hash(this.password, 12);
+  if (!this.isNew) this.session = (this.session || 0) + 1; // whoever knew the old password is signed out
   next();
 });
 
@@ -85,6 +101,8 @@ userSchema.methods.comparePassword = async function (candidatePassword) {
 userSchema.methods.toJSON = function () {
   const obj = this.toObject();
   delete obj.password;
+  delete obj.twoStep;
+  delete obj.session;
   return obj;
 };
 
@@ -92,3 +110,4 @@ userSchema.index({ companyOwner: 1 });
 userSchema.index({ employee: 1 });
 
 module.exports = mongoose.model('User', userSchema);
+module.exports.MIN_PASSWORD = MIN_PASSWORD;
