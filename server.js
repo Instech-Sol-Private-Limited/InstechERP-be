@@ -84,6 +84,7 @@ app.use('/api/notes', require('./routes/delivery/notes'));
 app.use('/api/requests', require('./routes/requests'));
 app.use('/api/management', require('./routes/management'));
 app.use('/api/founder', require('./routes/founder'));
+app.use('/api/meetings', require('./routes/meetings'));
 app.use('/api/corrections', require('./routes/corrections'));
 app.use('/api/account', require('./routes/account'));
 app.use('/api/portal', require('./routes/portal'));
@@ -131,6 +132,7 @@ mongoose
     console.log('✅ MongoDB connected');
     require('./automation/engine').start();
     require('./utils/founder/weekly').start();
+    require('./utils/meetings/reminders').start();
     require('./utils/hr/slackInvites').start();
     require('./automation/flows').installAll().catch((err) => console.error('Department flows:', err));
     require('./utils/ai/analysis').start();

@@ -4,6 +4,7 @@ const AccountsSetting = require('../../models/AccountsSetting');
 const Employee = require('../../models/Employee');
 const FounderSetting = require('../../models/FounderSetting');
 const Letterhead = require('../../models/Letterhead');
+const MeetingSetting = require('../../models/MeetingSetting');
 const MoneyAccount = require('../../models/MoneyAccount');
 const Project = require('../../models/Project');
 const Shift = require('../../models/Shift');
@@ -14,10 +15,11 @@ const { membersOf } = require('../accounts/ledger');
 const LEADERS = [['operations_manager', 'Operations Manager'], ['hr', 'HR'], ['accountant', 'Accounts']];
 const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || '');
 
-async function setupFor(owner) {
+// `user` is whoever looks: only the founder can choose the founder's own hours.
+async function setupFor(owner, user) {
   const setting = await FounderSetting.findOne({ owner }).select('setupHidden').lean();
   if (setting?.setupHidden) return null;
-  const [shift, roles, employees, alone, allowance, account, accounts, letterhead, project] = await Promise.all([
+  const [shift, roles, employees, alone, allowance, account, accounts, letterhead, project, hours] = await Promise.all([
     Shift.exists({ owner }),
     User.find({ companyOwner: owner, status: 'active', role: { $in: LEADERS.map(([role]) => role) } }).distinct('role'),
     Employee.countDocuments({ owner, status: 'active' }),
@@ -27,6 +29,7 @@ async function setupFor(owner) {
     AccountsSetting.findOne({ owner }).select('company.payTo').lean(),
     Letterhead.exists({ owner }),
     Project.exists({ user: { $in: await membersOf(owner) } }),
+    MeetingSetting.exists({ owner, 'hours.0': { $exists: true } }),
   ]);
   const missing = LEADERS.filter(([role]) => !roles.includes(role)).map(([, name]) => name);
   const steps = [
@@ -40,6 +43,7 @@ async function setupFor(owner) {
     { key: 'pay', label: 'Write down how clients pay you', detail: 'It is printed on every invoice', href: '/accounts?tab=settings', done: !!accounts?.company?.payTo },
     { key: 'paper', label: 'Upload the letterhead', detail: 'Letters and contracts are written on it', href: '/documents/letterhead', done: !!letterhead },
     { key: 'projects', label: 'Add or import the projects', detail: 'With their deadlines and payments', href: '/dashboard/projects', done: !!project },
+    ...(user?.role === 'superadmin' ? [{ key: 'meetings', label: 'Choose when people can book you', detail: 'BD books client meetings and managers book talks in these hours', href: '/meetings?hours=1', done: !!hours }] : []),
   ];
   return steps.every((s) => s.done) ? null : steps;
 }
