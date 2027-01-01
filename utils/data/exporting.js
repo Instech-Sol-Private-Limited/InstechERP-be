@@ -22,7 +22,7 @@ function daysFilter(set, { from, to }) {
   const range = {};
   if (type.instance === 'Date') {
     // A date is kept as midnight UTC, and a moment in time belongs to the day it is in the company.
-    const moment = ['createdAt', 'time', 'start'].includes(set.days);
+    const moment = ['createdAt', 'time', 'start', 'at'].includes(set.days);
     const start = (day) => (moment ? companyTimeToDate(`${day}T00:00:00`) : new Date(`${day}T00:00:00.000Z`));
     if (from) range.$gte = start(from);
     if (to) range.$lt = start(addDays(to, 1));

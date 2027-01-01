@@ -5,6 +5,7 @@ const User = require('../models/User');
 const { addDesignation, protect, sessionUser } = require('../middleware/auth');
 const { createLimiter } = require('../middleware/loginLimiter');
 const { fail, finalSay, route } = require('../utils/hr/access');
+const { noteEvent } = require('../utils/records/activity');
 const { isSession, readHalfToken, sessionToken } = require('../utils/security/sessions');
 const { isRequired, newCodes, newSecret, open, ruleFor, seal, stepOf, switchOff, useCode } = require('../utils/security/twoStep');
 
@@ -24,10 +25,12 @@ router.post('/verify', (req, res, next) => {
     if (!user || user.status === 'disabled' || !user.twoStepOn || !isSession({ s: req.half.s }, user)) throw fail(401, 'Sign in with your password again.');
     if (!(await useCode(user, req.body.code))) {
       tries.recordFailure(req);
+      await noteEvent('sign_in_failed', { user, label: user.email });
       throw fail(400, WRONG);
     }
     tries.clearFailures(req);
     await addDesignation(user);
+    await noteEvent('signed_in', { user });
     res.json({ success: true, token: sessionToken(user), user: { ...sessionUser(user), mustSetUpTwoStep: false } });
   } catch (err) { next(err); }
 });

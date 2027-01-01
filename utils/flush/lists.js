@@ -8,6 +8,7 @@ const KEEP = {
   'Email and Slack settings': ['Mailbox', 'MailTemplate', 'WelcomeSetting'],
   'Company, accounts and AI settings': ['AccountsSetting', 'CurrencySetting', 'TaxDate', 'BdSetting', 'AiSetting', 'AvatarSetting', 'FounderSetting', 'MeetingSetting', 'SecuritySetting', 'DeliveryTargets', 'DevelopmentTargets', 'HrTargets'],
   Automations: ['Automation'],
+  'Logs of who did what': ['ActivityLog', 'SystemLog'],
 };
 
 const CLEAR = {

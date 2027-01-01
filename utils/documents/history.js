@@ -45,11 +45,10 @@ async function startHistory(document) {
   await DocumentVersion.updateOne({ _id: version._id }, { $set: { createdAt: document.updatedAt, updatedAt: document.updatedAt } }, { timestamps: false, overwriteImmutable: true });
 }
 
+// The files stay on the disk, as the records do in the database.
 async function removeDocument(document) {
-  const keys = await DocumentVersion.find({ document: document._id }).distinct('key');
   await document.constructor.deleteOne({ _id: document._id });
   await DocumentVersion.deleteMany({ document: document._id });
-  await store.remove([...new Set([...keys, document.file?.key, document.own?.look, document.own?.key, ...document.sends.map((s) => s.key)])]);
 }
 
 // When an employee or a project is deleted, the files that were uploaded for it go too. What was written about it stays.

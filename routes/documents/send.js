@@ -88,7 +88,6 @@ router.delete('/sends/:send', route(async (req) => {
   const send = document.sends.id(req.params.send);
   if (!send) throw fail(404, 'This was taken back already.');
   await document.constructor.updateOne({ _id: document._id }, { $pull: { sends: { _id: send._id } } });
-  await store.remove(send.key);
 }));
 
 module.exports = router;
