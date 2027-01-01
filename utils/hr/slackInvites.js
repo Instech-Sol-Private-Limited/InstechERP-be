@@ -24,26 +24,35 @@ function readSlackLink(value) {
   return url.href;
 }
 
+// Their own mailbox when the ERP made it, and otherwise a shared one of the company, hr@ before others.
+async function senderFor(employee) {
+  const own = await Mailbox.findOne({ owner: employee.owner, employee: employee._id, shared: false }).select('+secret').lean();
+  if (own) return own;
+  const shared = await Mailbox.find({ owner: employee.owner, shared: true, needsPassword: false }).select('+secret').sort('createdAt').lean();
+  return shared.find((b) => b.address.startsWith('hr@')) || shared[0] || null;
+}
+
 // Without any link the company does not use this, so nothing waits. With one that ran out, it waits for the new one.
 async function queueInvite(employee) {
   const setting = await WelcomeSetting.findOne({ owner: employee.owner }).lean();
   if (!setting?.slackLink) return 'no_link';
+  if (!(await senderFor(employee))) return 'no_sender';
   await Employee.updateOne({ _id: employee._id }, { slackInvite: { state: 'waiting', tries: 0, next: new Date() } });
   setImmediate(() => sendWaiting({ _id: employee._id }));
   return works(setting) ? 'sending' : 'old_link';
 }
 
 async function sendInvite(employee, link) {
-  const box = await Mailbox.findOne({ owner: employee.owner, employee: employee._id, shared: false }).select('+secret').lean();
-  if (!box) throw fail(409, 'The mailbox is no longer connected to the ERP.');
+  const box = await senderFor(employee);
+  if (!box) throw fail(409, 'There is no mailbox in the ERP to send from.');
   const company = await companyFor(employee.owner);
-  const html = `<p>Hi ${escapeHtml(firstName(employee.employeeName))},</p><p>Welcome to ${escapeHtml(company.name)}. The team talks on Slack. Open the link below and sign up with this email address, ${escapeHtml(box.address)}.</p><p><a href="${escapeHtml(link)}">Join us on Slack</a></p><p>If the link does not open, copy this address into your browser:<br>${escapeHtml(link)}</p>`;
+  const html = `<p>Hi ${escapeHtml(firstName(employee.employeeName))},</p><p>Welcome to ${escapeHtml(company.name)}. The team talks on Slack. Open the link below and sign up with this email address, ${escapeHtml(employee.companyEmail)}.</p><p><a href="${escapeHtml(link)}">Join us on Slack</a></p><p>If the link does not open, copy this address into your browser:<br>${escapeHtml(link)}</p>`;
   const MailComposer = load('nodemailer/lib/mail-composer');
   const mail = new MailComposer({
-    from: { name: company.name, address: box.address }, to: { name: employee.employeeName, address: box.address },
+    from: { name: company.name, address: box.address }, to: { name: employee.employeeName, address: employee.companyEmail },
     subject: 'Your invite to our Slack', text: toText(html), html: layout(html, true, company), disableFileAccess: true, disableUrlAccess: true,
   }).compile();
-  await deliver(box, { from: box.address, to: [box.address] }, await mail.build());
+  await deliver(box, { from: box.address, to: [employee.companyEmail] }, await mail.build());
 }
 
 async function attempt(found) {
