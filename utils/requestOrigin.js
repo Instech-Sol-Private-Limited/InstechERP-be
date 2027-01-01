@@ -4,6 +4,7 @@ const LOCAL = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 const fromProxy = (req) => LOCAL.includes(req.socket.remoteAddress) && !!req.headers['x-forwarded-proto'];
 const last = (value) => String(value || '').split(',').pop().trim();
 
+const fromHere = (req) => LOCAL.includes(req.socket.remoteAddress);
 const clientIp = (req) => (fromProxy(req) && last(req.headers['x-forwarded-for'])) || req.socket.remoteAddress;
 
 // True on https, and for somebody who works on this machine itself.
@@ -16,4 +17,4 @@ function isSecure(req) {
   return !viaProxy && ['localhost', '127.0.0.1', '[::1]'].includes(String(req.headers.host || '').replace(/:\d+$/, '')) && process.env.NODE_ENV !== 'production';
 }
 
-module.exports = { clientIp, isSecure };
+module.exports = { clientIp, fromHere, isSecure };

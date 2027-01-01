@@ -31,16 +31,11 @@ async function accessibleProjectIds(req) {
   return projects.map((p) => p._id);
 }
 
+// What a project manager needs. The client's email, prices and payments stay with BD and Accounts.
+const PROJECT_FIELDS = ['_id', 'name', 'platform', 'description', 'status', 'priority', 'type', 'clientName', 'startDate', 'deadline', 'projectManagers', 'deliveryStage', 'healthStatus', 'completionPercent', 'operationalHours', 'taskUpdateCount', 'lastActivityAt', 'tags', 'createdAt', 'updatedAt'];
 const stripFinance = (project) => {
-  const p = project?.toObject ? project.toObject() : { ...(project || {}) };
-  [
-    'hourlyRate','fixedAmount','totalEarned','totalFees','netEarned','totalHours',
-    'serviceFeePercent','taxPercent','totalEarnedUSD','totalEarnedPKR',
-    'netEarnedUSD','netEarnedPKR','fixedAmountUSD','fixedAmountPKR',
-    'hourlyRateUSD','hourlyRatePKR','expectedRevenue','outstanding',
-    'paymentCount','latestPayment','payments'
-  ].forEach((key) => delete p[key]);
-  return p;
+  const p = project?.toObject ? project.toObject() : project || {};
+  return Object.fromEntries(PROJECT_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
 };
 
 async function loadWorkspace(req, limitLogs = 120) {
@@ -164,7 +159,8 @@ router.get('/time-logs', async (req, res, next) => {
     const ids = await accessibleProjectIds(req);
     const { project, employee, status, month, weekStart, year } = req.query;
     const filter = { owner: req.companyOwnerId, project: { $in: ids } };
-    if (project) filter.project = project;
+    // Only one of their own projects can be chosen.
+    if (project) filter.project = { $in: ids.filter((id) => String(id) === String(project)) };
     if (employee) filter.employee = employee;
     if (status) filter.status = status;
     if (month) { const start = new Date(`${month}-01T00:00:00.000Z`); const end = new Date(start); end.setMonth(end.getMonth() + 1); filter.date = { $gte: start, $lt: end }; }

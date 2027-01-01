@@ -2,6 +2,8 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const { corsOptions, headers, secureOnly } = require('./utils/security/headers');
+const readJson = require('./utils/security/json');
 
 dotenv.config();
 
@@ -11,13 +13,17 @@ if (missingEnv.length) {
   process.exit(1);
 }
 
+if (process.env.JWT_SECRET.length < 32) console.warn('⚠️ JWT_SECRET is short, so sign-ins could be forged. Use at least 32 random characters, see .env.example.');
+
 const app = express();
+app.disable('x-powered-by');
+// ?project[$ne]=x stays a name that nobody reads, and never becomes a database operator.
+app.set('query parser', 'simple');
 
 // Middleware
-app.use(cors({
-  origin: '*',
-  credentials: true,
-}));
+app.use(headers);
+app.use(cors(corsOptions));
+app.use(secureOnly);
 // Reads the raw body itself, so it comes before the JSON parser.
 app.use('/api/device-events', require('./routes/deviceEvents'));
 // Emails can be large, so these routes read the body themselves, after the sign-in is checked.
@@ -29,8 +35,7 @@ app.use(['/api/avatars', '/api/soldiers'], require('./routes/avatars'));
 app.use('/api/documents', require('./routes/documents'));
 app.use('/api/my-documents', require('./routes/myDocuments'));
 app.use('/api/ai', require('./routes/ai'));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(readJson());
 
 // Routes
 app.use('/api/auth', require('./routes/auth'));
@@ -114,12 +119,12 @@ app.use((err, req, res, next) => {
     return res.status(409).json({ success: false, message: 'A record with these details already exists.' });
   }
   const status = err.status || 500;
-  // An error with a status was written for the reader, such as "the mail server cannot be reached".
+  // An error with a status was written for the reader, such as "the mail server cannot be reached". Any other could
+  // tell how the ERP is built, so it stays in the log.
   if (!err.status) console.error(err.stack);
-  const hideDetails = !err.status && process.env.NODE_ENV === 'production';
   res.status(status).json({
     success: false,
-    message: hideDetails ? 'Internal Server Error' : (err.message || 'Internal Server Error'),
+    message: err.status && err.message ? err.message : 'Something went wrong in the ERP. Try again in a moment.',
   });
 });
 

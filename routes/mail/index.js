@@ -1,5 +1,6 @@
 // The company's email inside the ERP. Everyone opens the mailboxes they were given, and nobody else's.
 const express = require('express');
+const readJson = require('../../utils/security/json');
 const Mailbox = require('../../models/Mailbox');
 const MailLog = require('../../models/MailLog');
 const User = require('../../models/User');
@@ -19,8 +20,8 @@ const providers = require('../../utils/mail/providers');
 const router = express.Router();
 router.use(protect);
 // Attachments travel inside the JSON, so only sending accepts a large body, and only from somebody who is signed in.
-router.use('/boxes/:id/send', express.json({ limit: '30mb' }));
-router.use(express.json());
+router.use('/boxes/:id/send', readJson({ limit: '30mb' }));
+router.use(readJson());
 router.use('/templates', require('./templates'));
 
 const mine = (req) => ({ owner: req.companyOwnerId, people: req.user._id });

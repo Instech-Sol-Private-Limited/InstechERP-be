@@ -1,13 +1,18 @@
 const express = require('express');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const { body, validationResult } = require('express-validator');
 const User = require('../models/User');
 const { addDesignation, protect, sessionUser } = require('../middleware/auth');
 const { loginLimiter, recordFailure, clearFailures } = require('../middleware/loginLimiter');
+const { companyEmailMessage, isCompanyEmail } = require('../utils/security/companyEmail');
+const { halfToken, mustSetUp, sessionToken } = require('../utils/security/sessions');
 
-const generateToken = (id) =>
-  jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
+const { MIN_PASSWORD } = User;
+// Compared when nobody has this email, so the answer takes as long as for a wrong password.
+const NOBODY = bcrypt.hashSync('nobody signs in with this', 12);
+
+router.use('/two-step', require('./twoStep'));
 
 // Nobody can register. HR and the Super Admin create logins, and `npm run seed` on the server creates the first Super Admin.
 // POST /api/auth/login
@@ -15,8 +20,8 @@ router.post(
   '/login',
   loginLimiter,
   [
-    body('email').isEmail().withMessage('Valid email is required').normalizeEmail(),
-    body('password').notEmpty().withMessage('Password is required'),
+    body('email').isString().isEmail().withMessage('Valid email is required').normalizeEmail(),
+    body('password').isString().notEmpty().withMessage('Password is required'),
   ],
   async (req, res, next) => {
     try {
@@ -27,10 +32,13 @@ router.post(
 
       const { email, password } = req.body;
       const user = await User.findOne({ email }).select('+password');
+      const right = user ? await user.comparePassword(password) : (await bcrypt.compare(password, NOBODY), false);
+      const ofCompany = await isCompanyEmail(email);
 
-      if (!user || !(await user.comparePassword(password))) {
+      // The same answer for every private email, so it never says whether a login with it exists.
+      if (!right || (!ofCompany && user.role !== 'superadmin')) {
         recordFailure(req);
-        return res.status(401).json({ success: false, message: 'Invalid email or password.' });
+        return res.status(401).json({ success: false, message: ofCompany ? 'Invalid email or password.' : companyEmailMessage() });
       }
       clearFailures(req);
       if (user.status === 'disabled') {
@@ -41,10 +49,11 @@ router.post(
         return res.status(403).json({ success: false, message: 'This one-time password has expired. Ask HR for a new one.' });
       }
 
-      const token = generateToken(user._id);
-      await addDesignation(user);
+      // The password alone does not open anything: the code comes next, at /two-step/verify.
+      if (user.twoStepOn) return res.json({ success: true, needsCode: true, ticket: halfToken(user) });
 
-      res.json({ success: true, token, user: sessionUser(user) });
+      await addDesignation(user);
+      res.json({ success: true, token: sessionToken(user), user: { ...sessionUser(user), mustSetUpTwoStep: await mustSetUp(user) } });
     } catch (err) {
       next(err);
     }
@@ -52,8 +61,12 @@ router.post(
 );
 
 // GET /api/auth/me  — protected
-router.get('/me', protect, async (req, res) => {
-  res.json({ success: true, user: sessionUser(req.user) });
+router.get('/me', protect, async (req, res, next) => {
+  try {
+    res.json({ success: true, user: { ...sessionUser(req.user), mustSetUpTwoStep: await mustSetUp(req.user) } });
+  } catch (err) {
+    next(err);
+  }
 });
 
 // PATCH /api/auth/me  — update profile
@@ -65,8 +78,8 @@ router.patch(
     try {
       const { name, currency } = req.body;
       const updates = {};
-      if (name) updates.name = name;
-      if (currency) updates.currency = currency;
+      if (name) updates.name = String(name);
+      if (currency) updates.currency = String(currency);
 
       const user = await User.findByIdAndUpdate(req.user._id, updates, { new: true, runValidators: true });
       await addDesignation(user);
@@ -77,7 +90,7 @@ router.patch(
   }
 );
 
-// PATCH /api/auth/change-password
+// PATCH /api/auth/change-password. Every other sign-in of this login ends, and this one goes on with the new token.
 router.patch('/change-password', protect, async (req, res, next) => {
   try {
     const { currentPassword, newPassword } = req.body;
@@ -90,8 +103,8 @@ router.patch('/change-password', protect, async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Current password is incorrect.' });
     }
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ success: false, message: 'New password must be at least 6 characters.' });
+    if (newPassword.length < MIN_PASSWORD) {
+      return res.status(400).json({ success: false, message: `New password must be at least ${MIN_PASSWORD} characters.` });
     }
 
     if (newPassword === currentPassword) {
@@ -101,7 +114,17 @@ router.patch('/change-password', protect, async (req, res, next) => {
     user.set({ password: newPassword, mustChangePassword: false, passwordExpiresAt: null });
     await user.save();
 
-    res.json({ success: true, message: 'Password updated successfully.' });
+    res.json({ success: true, message: 'Password updated successfully.', token: sessionToken(user) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Ends every other sign-in, for example on a lost laptop.
+router.post('/sign-out-others', protect, async (req, res, next) => {
+  try {
+    const user = await User.findByIdAndUpdate(req.user._id, { $inc: { session: 1 } }, { new: true });
+    res.json({ success: true, token: sessionToken(user) });
   } catch (err) {
     next(err);
   }
