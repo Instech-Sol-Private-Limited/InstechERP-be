@@ -35,6 +35,7 @@ app.use(['/api/avatars', '/api/soldiers'], require('./routes/avatars'));
 app.use('/api/documents', require('./routes/documents'));
 app.use('/api/my-documents', require('./routes/myDocuments'));
 app.use('/api/ai', require('./routes/ai'));
+app.use('/api/data', require('./routes/data'));
 app.use(readJson());
 
 // Routes

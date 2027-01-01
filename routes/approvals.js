@@ -6,6 +6,7 @@ const { MODELS, adoptOldLeave, answering, canDecide, canWithdraw, isWaitingFor, 
 const { accountsWaitingFor } = require('../utils/accounts/waiting');
 const { hrWaitingFor } = require('../utils/hr/waiting');
 const { developmentWaitingFor } = require('../utils/development/waiting');
+const { dataWaitingFor } = require('../utils/data/requests');
 const { projectsWaitingFor } = require('../utils/projects/waiting');
 const { STAGE_ROLE } = require('../utils/approvalStages');
 const { withBalance } = require('../utils/leave');
@@ -46,18 +47,18 @@ const waitingFor = async (req) => {
 
 router.get('/', async (req, res, next) => {
   try {
-    const [waiting, hr, accounts, projects, development] = await Promise.all([waitingFor(req), hrWaitingFor(req.user, req.companyOwnerId), accountsWaitingFor(req.user, req.companyOwnerId), projectsWaitingFor(req.user, req.companyOwnerId), developmentWaitingFor(req.user, req.companyOwnerId)]);
+    const [waiting, hr, accounts, projects, development, data] = await Promise.all([waitingFor(req), hrWaitingFor(req.user, req.companyOwnerId), accountsWaitingFor(req.user, req.companyOwnerId), projectsWaitingFor(req.user, req.companyOwnerId), developmentWaitingFor(req.user, req.companyOwnerId), dataWaitingFor(req.user, req.companyOwnerId)]);
     const ids = new Set(waiting.map((r) => String(r._id)));
     const all = (await Promise.all(Object.keys(MODELS).map((kind) => load(req, kind, {}, 200)))).flat();
     const byDate = (a, b) => b.createdAt - a.createdAt;
-    res.json({ success: true, data: { waiting: waiting.sort((a, b) => a.createdAt - b.createdAt), hr, accounts, projects, development, others: all.filter((r) => !ids.has(String(r._id))).sort(byDate) } });
+    res.json({ success: true, data: { waiting: waiting.sort((a, b) => a.createdAt - b.createdAt), hr, accounts, projects, development, data, others: all.filter((r) => !ids.has(String(r._id))).sort(byDate) } });
   } catch (err) { next(err); }
 });
 
 router.get('/count', async (req, res, next) => {
   try {
-    const [waiting, hr, accounts, projects, development] = await Promise.all([waitingFor(req), hrWaitingFor(req.user, req.companyOwnerId), accountsWaitingFor(req.user, req.companyOwnerId), projectsWaitingFor(req.user, req.companyOwnerId), developmentWaitingFor(req.user, req.companyOwnerId)]);
-    res.json({ success: true, data: { waiting: waiting.length + hr.length + accounts.length + projects.length + development.length } });
+    const [waiting, hr, accounts, projects, development, data] = await Promise.all([waitingFor(req), hrWaitingFor(req.user, req.companyOwnerId), accountsWaitingFor(req.user, req.companyOwnerId), projectsWaitingFor(req.user, req.companyOwnerId), developmentWaitingFor(req.user, req.companyOwnerId), dataWaitingFor(req.user, req.companyOwnerId)]);
+    res.json({ success: true, data: { waiting: waiting.length + hr.length + accounts.length + projects.length + development.length + data.length } });
   } catch (err) { next(err); }
 });
 

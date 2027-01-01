@@ -18,7 +18,7 @@ const CLEAR = {
   Accounts: ['Payment', 'Invoice', 'Expense', 'ExpenseRequest', 'Vendor', 'Payroll', 'PayrollRun', 'PayrollRequest', 'PayAdjustment', 'Settlement', 'StaffLoan', 'CompanyLoan', 'CompanyAsset', 'MoneyAccount', 'MoneyTransfer', 'MonthClose', 'TaxDeposit'],
   'Documents and uploaded files': ['OfficeDocument', 'DocumentVersion'],
   'Company pages': ['CompanyGoal', 'CompanySnapshot', 'Decision', 'Meeting'],
-  'Messages, AI history and points': ['Notification', 'Task', 'AutomationRun', 'MailLog', 'AiAnalysis', 'AiLesson', 'AiUse', 'Avatar', 'AvatarMonth', 'Recognition', 'Picture'],
+  'Messages, AI history and points': ['Notification', 'Task', 'AutomationRun', 'MailLog', 'AiAnalysis', 'AiLesson', 'AiUse', 'DataRequest', 'Avatar', 'AvatarMonth', 'Recognition', 'Picture'],
 };
 
 // Logins are neither: the Super Admins always stay.
