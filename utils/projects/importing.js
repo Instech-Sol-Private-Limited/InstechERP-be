@@ -1,4 +1,5 @@
 // Brings projects from a prepared file into the ERP. Nothing is announced: these are not new projects, only new here.
+const PaymentStage = require('../../models/PaymentStage');
 const Project = require('../../models/Project');
 const ProjectPlan = require('../../models/ProjectPlan');
 const ProjectTask = require('../../models/ProjectTask');
@@ -47,18 +48,71 @@ function problemWith(entry) {
   return errors[0]?.message || null;
 }
 
-// One answer for each project in the file: can it come in, and if not, why.
+// A project that is here already, for example from the BD sheets, gets only what it does not have yet.
+// Its price, dates, client and status are never touched, and neither is a scope that was agreed.
+async function missing(project, entry) {
+  const made = build(entry, { owner: project.user, user: project.user, finished: project.status === 'completed' });
+  const [plan, tasks] = await Promise.all([ProjectPlan.findOne({ project: project._id }), ProjectTask.countDocuments({ project: project._id })]);
+  const has = (value) => (Array.isArray(value) ? value.length > 0 : !!value);
+  const brief = plan?.agreedOn ? [] : BRIEF.filter((key) => has(made.plan.brief[key]) && !has(plan?.brief?.[key]));
+  // Milestones and tasks belong together, so they come in only where there are none of either.
+  const steps = !tasks && !plan?.milestones?.length;
+  return { made, plan, brief, milestones: steps ? made.plan.milestones : [], tasks: steps ? made.tasks : [] };
+}
+
+// One answer for each project in the file: can it come in, and if not, why. `adds` is what a project that is here already would get.
 async function checkEntries(entries, filter) {
   if (!Array.isArray(entries) || !entries.length) throw fail(400, 'There are no projects in this file.');
   if (entries.length > MOST) throw fail(400, `Import at most ${MOST} projects at a time.`);
-  const taken = new Set((await Project.find(filter).distinct('name')).map(nameKey));
-  return entries.map((entry) => {
-    if (!entry || typeof entry !== 'object') return { exists: false, problem: 'This is not a project.' };
-    const key = nameKey(entry.name);
-    const exists = taken.has(key);
-    if (key) taken.add(key); // the same name twice in one file
-    return { exists, problem: problemWith(entry) };
-  });
+  const here = new Map();
+  for (const p of await Project.find(filter).select('name user status projectManagers').lean()) if (!here.has(nameKey(p.name))) here.set(nameKey(p.name), p);
+  const used = new Set(); // the same project twice in one file
+  const answers = [];
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') {
+      answers.push({ exists: false, problem: 'This is not a project.' });
+      continue;
+    }
+    const names = [entry.name, ...list(entry.alsoCalled)].map(nameKey).filter(Boolean);
+    const match = names.map((n) => here.get(n)).find(Boolean);
+    const key = match ? String(match._id) : names[0];
+    const twice = !!key && used.has(key);
+    if (key) used.add(key);
+    const problem = problemWith(entry);
+    let adds = null;
+    if (match && !problem && !twice) {
+      const { brief, milestones, tasks } = await missing(match, entry);
+      if (brief.length || milestones.length || tasks.length) adds = { brief: brief.length > 0, milestones: milestones.length, tasks: tasks.length, manager: !match.projectManagers?.length };
+    }
+    answers.push({ exists: !!match || twice, problem, ...(match && { project: match._id, name: match.name, finished: match.status === 'completed' }), adds });
+  }
+  return answers;
+}
+
+// Fills in a project that is here already.
+async function fill(id, entry, { owner, user, manager = null }) {
+  const project = await Project.findById(id);
+  const { plan: old, brief, milestones, tasks, made } = await missing(project, entry);
+  const plan = old || new ProjectPlan({ owner, project: project._id });
+  for (const key of brief) plan.brief[key] = made.plan.brief[key];
+  plan.milestones.push(...milestones);
+  await plan.validate();
+  for (const task of tasks) Object.assign(task, { owner, project: project._id, createdBy: user });
+  if (tasks.length) await ProjectTask.insertMany(tasks);
+  try {
+    await plan.save();
+  } catch (err) {
+    await ProjectTask.deleteMany({ _id: { $in: tasks.map((t) => t._id) } });
+    throw err;
+  }
+  // A payment that waits for a step of the same name follows that step from now on.
+  const waiting = milestones.length ? await PaymentStage.find({ project: project._id, milestone: null }) : [];
+  for (const stage of waiting) {
+    const step = milestones.find((m) => nameKey(m.title) === nameKey(stage.title));
+    if (step) await PaymentStage.updateOne({ _id: stage._id }, { milestone: step._id, due: null });
+  }
+  if (manager && !project.projectManagers.length) await Project.updateOne({ _id: project._id }, { projectManagers: [manager] });
+  return project;
 }
 
 async function save({ project, plan, tasks }) {
@@ -74,4 +128,4 @@ async function save({ project, plan, tasks }) {
   }
 }
 
-module.exports = { build, checkEntries, save };
+module.exports = { build, checkEntries, fill, save };
