@@ -208,12 +208,10 @@ router.post('/:id/edit', route(async (req) => {
   if (document.kind !== 'file' || !['docx', 'pdf'].includes(document.file.type)) throw fail(409, 'Only a Word file or a PDF can be edited here.');
   const content = readContent(req.body.content);
   const own = document.file.type === 'docx' ? readOwn(req.body.paper) : null;
-  const old = document.own;
   const look = own && (await store.putJson(own.look));
   document.set({ kind: 'written', content, letterhead: own ? 'own' : 'none', own: own ? { ...own, look, key: document.file.key } : null, file: null });
   const key = await packed(document);
   await saveOnce(document, req.user._id, [key, look]);
-  if (old?.look) await store.remove(old.look);
   await addVersion(document, req.user._id, { key, note: 'Opened in the editor' });
   return seenOf(document);
 }));

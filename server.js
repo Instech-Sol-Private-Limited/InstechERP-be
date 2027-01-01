@@ -1,3 +1,5 @@
+// First of all: from here on deleting only hides a record, and every change is logged.
+const { prepare } = require('./utils/records');
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
@@ -6,6 +8,9 @@ const { corsOptions, headers, secureOnly } = require('./utils/security/headers')
 const readJson = require('./utils/security/json');
 
 dotenv.config();
+
+const { listenToConsole, write } = require('./utils/logs/logger');
+listenToConsole();
 
 const missingEnv = ['MONGODB_URI', 'JWT_SECRET'].filter((name) => !process.env[name]);
 if (missingEnv.length) {
@@ -21,6 +26,7 @@ app.disable('x-powered-by');
 app.set('query parser', 'simple');
 
 // Middleware
+app.use(require('./utils/logs/requests'));
 app.use(headers);
 app.use(cors(corsOptions));
 app.use(secureOnly);
@@ -101,6 +107,7 @@ app.use('/api/settings', require('./routes/settings'));
 app.use('/api/automations', require('./routes/automations'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/tasks', require('./routes/tasks'));
+app.use('/api/activity', require('./routes/activity'));
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -134,8 +141,9 @@ const PORT = process.env.PORT || 5010;
 
 mongoose
   .connect(process.env.MONGODB_URI)
-  .then(() => {
+  .then(async () => {
     console.log('✅ MongoDB connected');
+    await prepare();
     require('./automation/engine').start();
     require('./utils/founder/weekly').start();
     require('./utils/meetings/reminders').start();
@@ -144,6 +152,7 @@ mongoose
     require('./utils/ai/analysis').start();
     app.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
+      write('Information', 'The ERP started on port {Port}', { Port: PORT });
     });
   })
   .catch((err) => {

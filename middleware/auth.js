@@ -43,6 +43,7 @@ const protect = async (req, res, next) => {
     }
     req.user = user;
     req.companyOwnerId = user.role === 'superadmin' ? user._id : (user.companyOwner || user.createdBy || user._id);
+    Object.assign(req.context || {}, { user, owner: req.companyOwnerId }); // for the logs
     next();
   } catch (err) {
     if (err.name === 'JsonWebTokenError') return res.status(401).json({ success: false, message: 'Invalid token.' });

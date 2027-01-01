@@ -6,6 +6,7 @@ const User = require('../models/User');
 const { addDesignation, protect, sessionUser } = require('../middleware/auth');
 const { loginLimiter, recordFailure, clearFailures } = require('../middleware/loginLimiter');
 const { companyEmailMessage, isCompanyEmail } = require('../utils/security/companyEmail');
+const { noteEvent } = require('../utils/records/activity');
 const { halfToken, mustSetUp, sessionToken } = require('../utils/security/sessions');
 
 const { MIN_PASSWORD } = User;
@@ -38,6 +39,7 @@ router.post(
       // The same answer for every private email, so it never says whether a login with it exists.
       if (!right || (!ofCompany && user.role !== 'superadmin')) {
         recordFailure(req);
+        await noteEvent('sign_in_failed', { label: email });
         return res.status(401).json({ success: false, message: ofCompany ? 'Invalid email or password.' : companyEmailMessage() });
       }
       clearFailures(req);
@@ -53,6 +55,7 @@ router.post(
       if (user.twoStepOn) return res.json({ success: true, needsCode: true, ticket: halfToken(user) });
 
       await addDesignation(user);
+      await noteEvent('signed_in', { user });
       res.json({ success: true, token: sessionToken(user), user: { ...sessionUser(user), mustSetUpTwoStep: await mustSetUp(user) } });
     } catch (err) {
       next(err);
@@ -124,6 +127,7 @@ router.patch('/change-password', protect, async (req, res, next) => {
 router.post('/sign-out-others', protect, async (req, res, next) => {
   try {
     const user = await User.findByIdAndUpdate(req.user._id, { $inc: { session: 1 } }, { new: true });
+    await noteEvent('signed_out_others', { user });
     res.json({ success: true, token: sessionToken(user) });
   } catch (err) {
     next(err);

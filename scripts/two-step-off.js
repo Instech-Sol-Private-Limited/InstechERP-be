@@ -3,6 +3,7 @@
 // The password stays as it is. They sign in with it alone and can set up a new phone.
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+require('../utils/records'); // before the models
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const { switchOff } = require('../utils/security/twoStep');

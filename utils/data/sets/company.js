@@ -1,4 +1,5 @@
 // Lists that only the people who run the company take out or bring in, and everybody's own.
+const ActivityLog = require('../../../models/ActivityLog');
 const AiUse = require('../../../models/AiUse');
 const Automation = require('../../../models/Automation');
 const AutomationRun = require('../../../models/AutomationRun');
@@ -10,10 +11,12 @@ const ManagerReport = require('../../../models/ManagerReport');
 const Meeting = require('../../../models/Meeting');
 const OfficeDocument = require('../../../models/OfficeDocument');
 const Recognition = require('../../../models/Recognition');
+const SystemLog = require('../../../models/SystemLog');
 const Task = require('../../../models/Task');
 const User = require('../../../models/User');
 const { MANAGER_ROLES } = require('../../roles');
 const { companyMembers } = require('../../projects/access');
+const { fieldName, kindName } = require('../../records/names');
 const { col, fail, full, notLater, own, parts, same } = require('./kit');
 
 const GROUP = 'Company';
@@ -88,5 +91,14 @@ module.exports = [
   {
     key: 'data-requests', label: 'Exports and imports', group: ADMIN, model: DataRequest, days: 'createdAt', see: full, why: 'The ERP writes this itself.',
     columns: [col('kind', 'Kind'), col('label', 'List'), col('by', 'Who'), col('count', 'Rows'), col('note', 'For'), col('status', 'Status'), col('answeredBy', 'Answered by'), col('downloads', 'Downloads'), col('createdAt', 'Asked on', 'time')],
+  },
+  {
+    key: 'activity', label: 'Activity log', group: ADMIN, model: ActivityLog, days: 'at', see: full, why: 'The ERP writes this itself.',
+    scope: async (req) => ({ owner: { $in: [req.companyOwnerId, null] }, privateTo: { $in: [null, req.user._id] } }),
+    columns: [col('at', 'When', 'time'), col('byName', 'Who'), col('action', 'What'), col('model', 'Kind', '', { get: (e) => e.model && kindName(e.model) }), col('count', 'Records'), col('items', 'Names', 'lines', { get: (e) => e.items.map((i) => i.label).filter(Boolean) }), col('changes', 'Changed fields', '', { get: (e) => [...new Set(e.items.flatMap((i) => (i.changes || []).map((c) => fieldName(c.path))))].join(', ') }), col('ip', 'Internet address')],
+  },
+  {
+    key: 'system-log', label: 'System log', group: ADMIN, model: SystemLog, days: 'at', see: full, scope: async () => ({}), why: 'The ERP writes this itself.',
+    columns: [col('at', 'When', 'time'), col('level', 'Level'), col('message', 'Event'), col('error', 'Error')],
   },
 ];

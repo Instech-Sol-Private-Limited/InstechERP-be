@@ -9,6 +9,7 @@ const crypto = require('crypto');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
+require('./utils/records'); // before the models
 const mongoose = require('mongoose');
 const User = require('./models/User');
 const CurrencySetting = require('./models/CurrencySetting');

@@ -15,6 +15,7 @@ const path = require('path');
 const readline = require('readline/promises');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
+const { rawOf } = require('../utils/records'); // before the models
 const mongoose = require('mongoose');
 const { isPortalRole } = require('../utils/roles');
 const { CLEAR, KEEP, LOGINS } = require('../utils/flush/lists');
@@ -91,7 +92,7 @@ const peopleIn = {
 
 async function preview(chosen, kept) {
   const ids = kept.map((u) => u._id);
-  const count = (name, filter = {}) => mongoose.model(name).collection.countDocuments(filter);
+  const count = (name, filter = {}) => rawOf(name).countDocuments(filter);
   const show = async (names, filter) => {
     let total = 0;
     for (const [group, models] of Object.entries(chosen.groups)) {
@@ -127,7 +128,7 @@ async function preview(chosen, kept) {
 
 async function deleteRecords(chosen, kept) {
   const ids = kept.map((u) => u._id);
-  const model = (name) => mongoose.model(name).collection; // the plain collection, so that no hooks run
+  const model = rawOf; // the plain collection: this is the one place where records really go, also those deleted in the ERP
   const now = new Date();
   for (const name of chosen.goes) await model(name).deleteMany(filterFor(name, kept));
 
@@ -148,6 +149,7 @@ async function deleteRecords(chosen, kept) {
   await User.updateMany({ _id: { $in: ids } }, { $set: { accessRequest: null, updatedAt: now, ...(chosen.goes.includes('Employee') && { employee: null }) } });
   await User.deleteMany({ _id: notKept });
   const left = await User.countDocuments({});
+  await model('ActivityLog').insertOne({ at: now, owner: kept.find((u) => u.role === 'superadmin')._id, by: null, byName: 'npm run flush', action: 'flushed', model: '', count: 1, items: [], privateTo: null, request: null, ip: '', isDeleted: false });
   if (left !== ids.length) throw new Error(`${left} logins are left and ${ids.length} were expected`);
 }
 
