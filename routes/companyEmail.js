@@ -5,7 +5,7 @@ const WelcomeSetting = require('../models/WelcomeSetting');
 const { createLimiter } = require('../middleware/loginLimiter');
 const { protect } = require('../middleware/auth');
 const { isDateKey } = require('../utils/calendar');
-const { create, keyOf, sealKey, settingFor } = require('../utils/hr/companyEmail');
+const { domainOf, giveEmail, keyOf, sealKey, settingFor } = require('../utils/hr/companyEmail');
 const { fail, finalSay, hrOnly, route } = require('../utils/hr/access');
 const { openLogin } = require('../utils/hr/logins');
 const { queueInvite, readSlackLink, sendWaiting } = require('../utils/hr/slackInvites');
@@ -16,7 +16,7 @@ const { hasFullAccess } = require('../utils/roles');
 const router = express.Router();
 router.use(protect, hrOnly);
 
-const shown = (req, setting) => ({ domain: setting?.hostingerKey ? setting.domain : '', slackLink: setting?.slackLink || '', slackLinkUntil: setting?.slackLinkUntil || '', canConnect: hasFullAccess(req.user) });
+const shown = (req, setting) => ({ domain: setting?.hostingerKey ? setting.domain : '', companyDomain: domainOf(setting), slackLink: setting?.slackLink || '', slackLinkUntil: setting?.slackLinkUntil || '', canConnect: hasFullAccess(req.user) });
 const save = (req, changes) => WelcomeSetting.findOneAndUpdate({ owner: req.companyOwnerId }, changes, { upsert: true, new: true }).select('+hostingerKey').lean();
 
 router.get('/', route(async (req) => shown(req, await settingFor(req.companyOwnerId))));
@@ -70,7 +70,7 @@ const findEmployee = async (req) => {
 
 // For somebody who is on the list already. They get a login too when they have none.
 router.post('/employees/:id', route(async (req) => {
-  const { employee, result } = await create({ employee: await findEmployee(req), localPart: req.body.localPart, actor: req.user });
+  const { employee, result } = await giveEmail({ employee: await findEmployee(req), kind: req.body.kind, localPart: req.body.localPart, actor: req.user });
   const login = await openLogin({ employee, actor: req.user });
   return { companyEmail: result, login: login?.state === 'exists' ? null : login };
 }, 201));
@@ -78,9 +78,10 @@ router.post('/employees/:id', route(async (req) => {
 router.post('/employees/:id/slack', route(async (req) => {
   const employee = await findEmployee(req);
   if (employee.status !== 'active') throw fail(409, 'Only active employees are invited.');
-  if (!employee.companyEmail) throw fail(409, 'Create their company email first.');
+  if (!employee.companyEmail) throw fail(409, 'Add their company email first.');
   const state = await queueInvite(employee);
   if (state === 'no_link') throw fail(409, 'Add the Slack invite link first, under Onboarding, Email and Slack.');
+  if (state === 'no_sender') throw fail(409, 'The ERP has no mailbox to send this from. Add a shared one, such as hr@, under Email, Mailboxes.');
   return { slack: state };
 }));
 

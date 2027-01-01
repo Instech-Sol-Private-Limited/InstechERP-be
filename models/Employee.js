@@ -8,6 +8,7 @@ const employeeSchema = new mongoose.Schema(
     email: { type: String, trim: true, lowercase: true, default: '' },
     // Made by the ERP at Hostinger (utils/hr/companyEmail.js). `email` above can be a private address.
     companyEmail: { type: String, trim: true, lowercase: true, default: '' },
+    companyEmailTyped: { type: Boolean, default: false }, // HR typed one that existed already, so they can correct it
     // null = not invited. While it waits, `next` is when it is tried again (utils/hr/slackInvites.js).
     slackInvite: { type: new mongoose.Schema({ state: { type: String, enum: ['waiting', 'sent', 'failed'] }, at: Date, tries: Number, next: Date }, { _id: false }), default: null },
     cnic: { type: String, trim: true, default: '' },

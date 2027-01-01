@@ -34,7 +34,11 @@ async function plans(key) {
   return data.filter((o) => ID.test(o.id) && o.domain?.name).map((o) => ({ id: o.id, domain: o.domain.name.toLowerCase(), seats: o.seats ?? null }));
 }
 const mailboxCount = async (key, orderId) => (await call(key, 'GET', `/orders/${orderId}/mailboxes?per_page=1`)).meta?.total ?? null;
+async function mailboxExists(key, orderId, address) {
+  const { data = [] } = await call(key, 'GET', `/orders/${orderId}/mailboxes?per_page=100&search=${encodeURIComponent(address)}`);
+  return data.some((m) => String(m.address).toLowerCase() === address);
+}
 const createMailbox = (key, orderId, localPart, password) => call(key, 'POST', `/orders/${orderId}/mailboxes`, { local_part: localPart, password });
 const setPassword = (key, mailboxId, password) => call(key, 'PATCH', `/mailboxes/${mailboxId}/password`, { password });
 
-module.exports = { createMailbox, mailboxCount, plans, setPassword };
+module.exports = { createMailbox, mailboxCount, mailboxExists, plans, setPassword };

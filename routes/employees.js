@@ -33,7 +33,7 @@ const { containsText } = require('../utils/query');
 const { MANAGER_ROLES, PORTAL_ROLES } = require('../utils/roles');
 const { canSeeSalaries } = require('../utils/salaryAccess');
 const { credentials, followDesignation, giveOneTimePassword, openLogin } = require('../utils/hr/logins');
-const { tryCreate } = require('../utils/hr/companyEmail');
+const { tryEmail } = require('../utils/hr/companyEmail');
 const { companyEmailMessage, isCompanyEmail } = require('../utils/security/companyEmail');
 const { switchOff } = require('../utils/security/twoStep');
 const { tellUsers } = require('../utils/notify');
@@ -147,11 +147,12 @@ router.post('/', canManage, dropSalaryInput, checkShift, checkManager, checkDevi
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
-    // `createEmail` is the part before the @ of a company email that is still to be made.
-    const { createEmail } = req.body;
+    // `wantedEmail` is { kind: 'new' or 'existing', localPart: the part before the @ }.
+    const { wantedEmail } = req.body;
     const added = await Employee.create({ ...pick(req.body, [...FIELDS, 'probationEndsOn']), owner: req.companyOwnerId });
-    const { employee, result: companyEmail } = await tryCreate({ employee: added, localPart: createEmail, actor: req.user });
-    const login = await openLogin({ employee, actor: req.user });
+    const { employee, result: companyEmail } = await tryEmail({ employee: added, wanted: wantedEmail, actor: req.user });
+    // Without the company email they were meant to get, the login waits: it would be made with a private address.
+    const login = companyEmail?.state === 'failed' ? null : await openLogin({ employee, actor: req.user });
     employeeEvent('people.employee_added', employee, { owner: req.companyOwnerId, actor: req.user._id });
     if (employee.deviceUserId) await recordPunches(employee);
     // The answer has the one-time password, which is not kept anywhere.
