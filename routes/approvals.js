@@ -1,15 +1,15 @@
 // The requests a manager, HR, Accounts or the Operations Manager has a say in.
 const express = require('express');
 const Employee = require('../models/Employee');
-const User = require('../models/User');
 const { protect, restrictTo } = require('../middleware/auth');
-const { MODELS, adoptOldLeave, canDecide, canWithdraw, isWaitingFor, decide } = require('../utils/approvals');
+const { MODELS, adoptOldLeave, answering, canDecide, canWithdraw, isWaitingFor, decide } = require('../utils/approvals');
 const { accountsWaitingFor } = require('../utils/accounts/waiting');
 const { hrWaitingFor } = require('../utils/hr/waiting');
 const { developmentWaitingFor } = require('../utils/development/waiting');
 const { projectsWaitingFor } = require('../utils/projects/waiting');
 const { STAGE_ROLE } = require('../utils/approvalStages');
-const { MANAGER_ROLES, STAFF_ROLES, hasFullAccess } = require('../utils/roles');
+const { withBalance } = require('../utils/leave');
+const { STAFF_ROLES, hasFullAccess } = require('../utils/roles');
 
 const router = express.Router();
 router.use(protect, restrictTo('superadmin', ...STAFF_ROLES));
@@ -32,15 +32,16 @@ async function load(req, kind, extra, limit) {
     .sort('-createdAt')
     .limit(limit);
   if (kind === 'expense') query.populate('requestedBy', 'name role');
-  const rows = await query.lean();
+  const found = await query.lean();
+  const rows = kind === 'leave' ? await withBalance(req.companyOwnerId, found) : found;
   return rows.map((r) => ({ ...r, kind, canDecide: canDecide(req.user, r, r.employee), canWithdraw: canWithdraw(req.user, kind, r) }));
 }
 
 const waitingFor = async (req) => {
   await adoptOldLeave(req.companyOwnerId);
-  const staff = await User.find({ companyOwner: req.companyOwnerId, role: { $in: MANAGER_ROLES }, status: 'active' }).select('role employee').lean();
+  const staff = await answering(req.companyOwnerId);
   const rows = (await Promise.all(Object.keys(MODELS).map((kind) => load(req, kind, { status: 'pending' }, 1000)))).flat();
-  return rows.filter((r) => isWaitingFor(req.user, r, r.employee, staff));
+  return rows.filter((r) => isWaitingFor(req.user, r, r.employee, staff)).map((r) => ({ ...r, forYou: true }));
 };
 
 router.get('/', async (req, res, next) => {

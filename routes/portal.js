@@ -10,6 +10,7 @@ const PerformanceReview = require('../models/PerformanceReview');
 const { protect } = require('../middleware/auth');
 const { startApproval } = require('../utils/approvals');
 const { requestEvent, waitingEvent } = require('../utils/recordEvents');
+const { leaveBalances } = require('../utils/leave');
 const { withScore } = require('../utils/performance');
 const { shiftFor, workingDaysOf, shiftMoment } = require('../utils/shifts');
 const { requiredOffice, locationProblem } = require('../utils/officeLocation');
@@ -31,12 +32,13 @@ router.get('/', async (req, res, next) => {
   try {
     const shift = await myShift(req);
     const today = shiftMoment(shift).date;
-    const [profile, attendanceToday, pendingLeaves, approvedLeaves, assignments] = await Promise.all([
+    const [profile, attendanceToday, pendingLeaves, approvedLeaves, assignments, balances] = await Promise.all([
       Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('employeeName email contactNumber designation department supervisor manager workLocation dateOfJoining deviceUserId worksRemotely owner').populate('manager', 'name').lean(),
       Attendance.findOne({ ...mine(req), date: today }).lean(),
       LeaveRequest.countDocuments({ ...mine(req), status: 'pending' }),
       LeaveRequest.find({ ...mine(req), status: 'approved', startDate: { $gte: `${today.slice(0, 4)}-01-01`, $lte: `${today.slice(0, 4)}-12-31` } }).select('type days').lean(),
       ProjectAssignment.countDocuments({ ...mine(req), status: 'active' }),
+      leaveBalances(req.companyOwnerId, [req.user.employee], { year: today.slice(0, 4) }),
     ]);
     const { deviceUserId, worksRemotely, owner, ...details } = profile;
     const usesDevice = !!deviceUserId && !worksRemotely;
@@ -45,7 +47,7 @@ router.get('/', async (req, res, next) => {
     approvedLeaves.forEach((l) => { leaveDaysByType[l.type] = (leaveDaysByType[l.type] || 0) + l.days; });
     res.json({
       success: true,
-      data: { today, usesDevice, needsLocation, shift: shift && { name: shift.name, startTime: shift.startTime, endTime: shift.endTime, workingDays: shift.workingDays, graceMinutes: shift.graceMinutes }, profile: details, attendanceToday, pendingLeaves, leaveDaysThisYear: approvedLeaves.reduce((s, l) => s + l.days, 0), leaveDaysByType, activeAssignments: assignments },
+      data: { today, usesDevice, needsLocation, shift: shift && { name: shift.name, startTime: shift.startTime, endTime: shift.endTime, workingDays: shift.workingDays, graceMinutes: shift.graceMinutes }, profile: details, attendanceToday, pendingLeaves, leaveDaysThisYear: approvedLeaves.reduce((s, l) => s + l.days, 0), leaveDaysByType, leaveBalance: balances.get(String(req.user.employee)), activeAssignments: assignments },
     });
   } catch (err) { next(err); }
 });

@@ -6,6 +6,8 @@ const Project = require('../models/Project');
 const User = require('../models/User');
 const { protect, restrictTo, requirePermission } = require('../middleware/auth');
 const { getCurrencySetting, normalizeCurrency, toPKR, toUSD, convert } = require('../utils/currency');
+const { runsAccounts } = require('../utils/accounts/access');
+const { readAccount } = require('../utils/accounts/ledger');
 const { assertOpen } = require('../utils/accounts/periods');
 const { recalcProjectFinancials, recalcPaymentCumulative } = require('../utils/projectOps');
 
@@ -123,7 +125,10 @@ router.post(
       const tax = taxAmount !== undefined ? Number(taxAmount) : Number(amount) * ((project.taxPercent || 0) / 100);
       const netAmount = Math.max(Number(amount) - fee - tax, 0);
 
+      // Accounts can say right away where the money went. Anyone else leaves that to them.
+      const where = runsAccounts(req.user) && (status || 'received') === 'received' ? await readAccount(req.companyOwnerId, req.body, paymentCurrency) : {};
       const payment = await Payment.create({
+        ...where,
         user: project.user,
         project: projectId,
         currency: paymentCurrency,

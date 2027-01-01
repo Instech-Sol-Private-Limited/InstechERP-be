@@ -8,6 +8,7 @@ const ExpenseRequest = require('../models/ExpenseRequest');
 const LeaveRequest = require('../models/LeaveRequest');
 const PayAdjustment = require('../models/PayAdjustment');
 const PayrollRequest = require('../models/PayrollRequest');
+const User = require('../models/User');
 const { STAGES, DEFAULT_FLOW, KINDS, STAGE_ROLE } = require('./approvalStages');
 const { MANAGER_ROLES, hasFullAccess } = require('./roles');
 const { shiftFor, workingDaysOf } = require('./shifts');
@@ -79,6 +80,8 @@ function isWaitingFor(user, doc, employee, staff) {
   if (!isOwnRequest(user, doc) && holdsStage(user, doc.stage, employee)) return true;
   return hasFullAccess(user) && !staff.some((s) => !isOwnRequest(s, doc) && holdsStage(s, doc.stage, employee));
 }
+
+const answering = (owner) => User.find({ companyOwner: owner, role: { $in: MANAGER_ROLES }, status: 'active' }).select('role employee').lean();
 
 // Approved leave and attendance corrections can still be taken back by the people who give the last word on it.
 const canWithdraw = (user, kind, doc) =>
@@ -219,4 +222,4 @@ async function decide({ kind, id, owner, user, decision, comment = '', answer })
   return updated;
 }
 
-module.exports = { MODELS, flowFor, startApproval, adoptOldLeave, canDecide, canWithdraw, isWaitingFor, decide, same };
+module.exports = { answering, MODELS, flowFor, startApproval, adoptOldLeave, canDecide, canWithdraw, isWaitingFor, decide, same };

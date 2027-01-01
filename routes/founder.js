@@ -12,6 +12,7 @@ const { cashAhead } = require('../utils/founder/cash');
 const { clientsAndProjects } = require('../utils/founder/clients');
 const { MEASURES, byKey, goalsOf, quarterOf } = require('../utils/founder/goals');
 const { SIGNALS, health } = require('../utils/founder/health');
+const { hideSetup, setupFor } = require('../utils/founder/setup');
 const { weekOf } = require('../utils/founder/week');
 const { tellUsers } = require('../utils/notify');
 const { MANAGER_ROLES, hasFullAccess } = require('../utils/roles');
@@ -132,10 +133,12 @@ router.post('/decisions', route((req) => writeDecision(req, new Decision({ owner
 router.patch('/decisions/:id', route(async (req) => writeDecision(req, await findDecision(req))));
 router.delete('/decisions/:id', route(async (req) => { await (await findDecision(req)).deleteOne(); return null; }));
 
+router.post('/setup/hide', route(async (req) => { await hideSetup(req.companyOwnerId); return null; }));
+
 // ── The home page ───────────────────────────────────────────────────────────
 router.get('/home', route(async (req) => {
   const owner = req.companyOwnerId;
-  const [state, cash, week, decisions] = await Promise.all([health(owner), cashAhead(owner), weekOf(owner), Decision.find(toLookBack(req)).select('title decidedOn lookBackOn').sort('lookBackOn').lean()]);
+  const [state, cash, week, decisions, setup] = await Promise.all([health(owner), cashAhead(owner), weekOf(owner), Decision.find(toLookBack(req)).select('title decidedOn lookBackOn').sort('lookBackOn').lean(), setupFor(owner)]);
   const goals = await goalsOf(owner, { known: state });
   return {
     today: state.today,
@@ -144,6 +147,7 @@ router.get('/home', route(async (req) => {
     months: state.months.slice(0, 6),
     cash: { start: cash.start, rate: cash.rate, lowest: cash.lowest, emptyOn: cash.emptyOn, late: cash.events.filter((e) => e.kind === 'client' && e.late).reduce((s, e) => s + e.amount, 0), soon: cash.events.filter((e) => e.kind === 'client' && e.day <= addDays(state.today, 30)).reduce((s, e) => s + e.amount, 0) },
     week,
+    setup,
     goals: { elapsed: goals.elapsed, list: goals.goals.filter((g) => !g.dropped).map(({ _id, title, state: verdict, progress }) => ({ _id, title, state: verdict, progress })) },
     decisions,
   };

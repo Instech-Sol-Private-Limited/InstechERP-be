@@ -140,7 +140,7 @@ router.post('/openings/:id/answer', hrOnly, route(async (req) => {
   const status = req.body.approve !== true ? 'rejected' : hasFullAccess(req.user) ? 'open' : 'with_operations';
   const updated = await JobOpening.findOneAndUpdate({ _id: opening._id, status: waiting }, { $set: { status, answer: comment, answeredBy: req.user._id, ...(status === 'open' && { openedAt: new Date() }), ...(status === 'rejected' && { closedAt: new Date() }) } }, { new: true });
   if (!updated) throw fail(409, 'Someone else has just answered this. Refresh and look again.');
-  if (status !== 'rejected') emitEvent(status === 'open' ? 'hr.opening.approved' : 'hr.opening.passed', openingEvent(req, updated));
+  emitEvent({ open: 'hr.opening.approved', with_operations: 'hr.opening.passed', rejected: 'hr.opening.rejected' }[status], openingEvent(req, updated));
   return openingFor(req.user, updated);
 }));
 
@@ -196,6 +196,8 @@ const moveTo = (req, candidate, stage, reason = '') => {
   candidate.set({ stage, stageReason: reason });
   candidate.stages.push({ stage, at: new Date(), by: req.user._id });
 };
+// Nothing about the salary goes along.
+const offerEvent = (req, what, { candidate, opening }) => emitEvent(`hr.offer.${what}`, eventFor(req, candidate, { position: opening.title }, { preparer: candidate.offer.preparedBy }));
 const announceStage = (req, { candidate, opening }) => emitEvent('hr.candidate.stage_changed', eventFor(req, candidate, { stage: candidate.stage, position: opening.title }));
 
 router.patch('/candidates/:id', hrOnly, route(async (req) => {
@@ -282,11 +284,13 @@ router.post('/candidates/:id/offer', hrOnly, route(async (req) => {
   if (moves) moveTo(req, candidate, 'offer');
   await candidate.save();
   if (moves) announceStage(req, found);
+  if (!final) offerEvent(req, 'waiting', found);
   return null;
 }));
 
 router.post('/candidates/:id/offer/answer', finalSay, route(async (req) => {
-  const { candidate } = await findCandidate(req);
+  const found = await findCandidate(req);
+  const { candidate } = found;
   if (candidate.offer.status !== 'waiting') throw fail(409, 'This offer is not waiting for approval.');
   const comment = String(req.body.comment || '').trim();
   if (req.body.approve === true) candidate.set({ 'offer.status': 'approved', 'offer.approvedBy': req.user._id, 'offer.comment': '' });
@@ -295,6 +299,7 @@ router.post('/candidates/:id/offer/answer', finalSay, route(async (req) => {
     candidate.set({ 'offer.status': 'none', 'offer.comment': comment.slice(0, 500) });
   }
   await candidate.save();
+  offerEvent(req, req.body.approve === true ? 'approved' : 'returned', found);
   return null;
 }));
 

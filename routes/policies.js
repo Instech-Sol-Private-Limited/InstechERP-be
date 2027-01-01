@@ -156,6 +156,7 @@ router.post('/:id/answer', finalSay, route(async (req) => {
   if (!comment) throw fail(400, 'Say what should change.');
   policy.set({ draftStatus: 'draft', sentBack: comment.slice(0, 500) });
   await policy.save();
+  emitEvent('hr.policy.returned', { owner: req.companyOwnerId, actor: req.user._id, employee: null, people: { writer: policy.draftBy }, record: recordOf(policy, policy.draft), data: { category: policy.draft.category } });
   return policy;
 }));
 

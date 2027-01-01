@@ -11,6 +11,12 @@ const attendanceSettingSchema = new mongoose.Schema(
     // Corrections employees may ask for: how many days back, and how many a month (0 = no limit).
     correctionDays: { type: Number, min: [1, 'Allow at least 1 day'], max: [90, 'Allow at most 90 days'], default: 14 },
     correctionLimit: { type: Number, min: [0, 'The limit cannot be negative'], max: [31, 'A month has at most 31 days'], default: 5 },
+    // Days of leave a year, for everybody. Empty = no balance is kept (utils/leave.js).
+    leave: {
+      annual: { type: Number, min: [0, 'The days cannot be negative'], max: [60, 'Allow at most 60 days'], default: null },
+      sick: { type: Number, min: [0, 'The days cannot be negative'], max: [60, 'Allow at most 60 days'], default: null },
+      casual: { type: Number, min: [0, 'The days cannot be negative'], max: [60, 'Allow at most 60 days'], default: null },
+    },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true }

@@ -4,8 +4,9 @@ const Attendance = require('../models/Attendance');
 const Employee = require('../models/Employee');
 const LeaveRequest = require('../models/LeaveRequest');
 const { protect, restrictTo, requirePermission } = require('../middleware/auth');
-const { adoptOldLeave, canDecide, canWithdraw, decide } = require('../utils/approvals');
+const { adoptOldLeave, answering, canDecide, canWithdraw, decide, isWaitingFor } = require('../utils/approvals');
 const { officeFor } = require('../utils/officeLocation');
+const { TYPES, allowanceFor, leaveBalances, withBalance } = require('../utils/leave');
 const { monthlyTimesheet } = require('../utils/timesheet');
 const { todayKey, isDateKey, isMonthKey } = require('../utils/calendar');
 
@@ -107,7 +108,33 @@ leaves.get('/', async (req, res, next) => {
     if (status) filter.status = status;
     if (employee) filter.employee = employee;
     const rows = await LeaveRequest.find(filter).populate('employee', `${EMPLOYEE_FIELDS} manager`).populate('reviewedBy', 'name').populate('steps.by', 'name').sort('-createdAt').lean();
-    res.json({ success: true, data: rows.map((l) => ({ ...l, canDecide: canDecide(req.user, l, l.employee), canWithdraw: canWithdraw(req.user, 'leave', l) })) });
+    const staff = await answering(req.companyOwnerId);
+    res.json({ success: true, data: (await withBalance(req.companyOwnerId, rows)).map((l) => ({ ...l, forYou: isWaitingFor(req.user, l, l.employee, staff), canDecide: canDecide(req.user, l, l.employee), canWithdraw: canWithdraw(req.user, 'leave', l) })) });
+  } catch (err) { next(err); }
+});
+
+// What everybody has left this year, and how many days there are.
+leaves.get('/balances', async (req, res, next) => {
+  try {
+    const allowance = await allowanceFor(req.companyOwnerId);
+    const employees = await Employee.find({ owner: req.companyOwnerId, status: 'active' }).select(EMPLOYEE_FIELDS).sort('employeeName').lean();
+    const balances = await leaveBalances(req.companyOwnerId, employees.map((e) => e._id), { allowance });
+    res.json({ success: true, data: { year: todayKey().slice(0, 4), allowance, rows: employees.map((e) => ({ ...e, balance: balances.get(String(e._id)) })) } });
+  } catch (err) { next(err); }
+});
+
+leaves.put('/allowance', restrictTo('superadmin', 'hr'), async (req, res, next) => {
+  try {
+    const setting = await officeFor(req.companyOwnerId);
+    for (const type of TYPES) {
+      const value = req.body[type];
+      if (value === undefined) continue;
+      if (value !== '' && value !== null && !(Number.isInteger(Number(value)) && Number(value) >= 0)) return res.status(400).json({ success: false, message: 'Enter whole days, or leave it empty.' });
+      setting.set(`leave.${type}`, value === '' || value === null ? null : Number(value));
+    }
+    setting.updatedBy = req.user._id;
+    await setting.save();
+    res.json({ success: true, data: await allowanceFor(req.companyOwnerId) });
   } catch (err) { next(err); }
 });
 
