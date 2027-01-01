@@ -1,5 +1,5 @@
-// The company email of somebody who joins: made at Hostinger and opened for them in the ERP, so nobody has to
-// pass a mailbox password around. They choose their own under Email, Mailboxes when they want it on their phone.
+// The company email of somebody who joins: made at Hostinger and opened for them in the ERP. HR can email them its
+// password with their login (utils/hr/accessEmail.js), and they can choose their own under Email, Mailboxes.
 const crypto = require('crypto');
 const Employee = require('../../models/Employee');
 const Mailbox = require('../../models/Mailbox');
@@ -27,8 +27,13 @@ function keyOf(setting) {
   }
 }
 
-// Meets Hostinger's rules whatever the draw: a capital, a small letter, a number and a sign.
-const newPassword = () => `${crypto.randomBytes(18).toString('base64url')}aA7!`;
+// Somebody may have to type it, so without letters that look alike. Drawn again until it meets Hostinger's rules.
+const LETTERS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newPassword() {
+  const part = () => Array.from({ length: 5 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
+  const password = `${[part(), part(), part()].join('-')}!`;
+  return [/[a-z]/, /[A-Z]/, /\d/].every((r) => r.test(password)) ? password : newPassword();
+}
 
 // The domain of every company email, also before Hostinger is connected.
 const domainOf = (setting) => (setting?.hostingerKey && setting.domain) || company.email.split('@')[1];

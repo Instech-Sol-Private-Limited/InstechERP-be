@@ -5,6 +5,7 @@ const WelcomeSetting = require('../models/WelcomeSetting');
 const { createLimiter } = require('../middleware/loginLimiter');
 const { protect } = require('../middleware/auth');
 const { isDateKey } = require('../utils/calendar');
+const { accessFor, sendAccess } = require('../utils/hr/accessEmail');
 const { domainOf, giveEmail, keyOf, sealKey, settingFor } = require('../utils/hr/companyEmail');
 const { fail, finalSay, hrOnly, route } = require('../utils/hr/access');
 const { openLogin } = require('../utils/hr/logins');
@@ -74,6 +75,12 @@ router.post('/employees/:id', route(async (req) => {
   const login = await openLogin({ employee, actor: req.user });
   return { companyEmail: result, login: login?.state === 'exists' ? null : login };
 }, 201));
+
+// The page that sends it is the address they get. Other websites cannot call this (utils/security/headers.js).
+const portalOf = (req) => `${/^https?:\/\/[a-z0-9.:-]+$/i.test(req.headers.origin || '') ? req.headers.origin : 'https://erp.instechsol.com'}/login`;
+
+router.get('/employees/:id/access', route(async (req) => accessFor(await findEmployee(req))));
+router.post('/employees/:id/access', route(async (req) => sendAccess({ employee: await findEmployee(req), actor: req.user, to: req.body.to, password: req.body.password, portal: portalOf(req) })));
 
 router.post('/employees/:id/slack', route(async (req) => {
   const employee = await findEmployee(req);

@@ -14,6 +14,7 @@ const mailboxSchema = new mongoose.Schema(
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },
     hostingerId: { type: String, default: '' }, // lets the ERP change its password at Hostinger
     passwordSetAt: { type: Date, default: null }, // when the ERP last set it there
+    ownPassword: { type: Boolean, default: false }, // its owner chose the password, so the ERP never sends it to anybody
     signature: { type: String, trim: true, maxlength: 1000, default: '' },
     secret: { type: String, required: true, select: false }, // the password, encrypted (utils/mail/secrets.js)
     needsPassword: { type: Boolean, default: false }, // the mail server or the key no longer accepts what is saved

@@ -28,7 +28,7 @@ function giveOneTimePassword(user, employee) {
   return password;
 }
 const setRole = (user, role) => user.set({ role, permissions: {} }); // an empty set falls back to what the role has
-const credentials = (user, password) => ({ email: user.email, role: user.role, ...(password && { password, expiresAt: user.passwordExpiresAt }) });
+const credentials = (user, password) => ({ employee: user.employee, email: user.email, role: user.role, ...(password && { password, expiresAt: user.passwordExpiresAt }) });
 
 // `signInEmail` is one that HR typed. Otherwise it is the company email, or else the email on the record.
 async function createLogin({ employee, actor, signInEmail }) {
