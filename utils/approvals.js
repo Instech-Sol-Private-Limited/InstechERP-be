@@ -222,4 +222,4 @@ async function decide({ kind, id, owner, user, decision, comment = '', answer })
   return updated;
 }
 
-module.exports = { answering, MODELS, flowFor, startApproval, adoptOldLeave, canDecide, canWithdraw, isWaitingFor, decide, same };
+module.exports = { answering, leaveDays, markLeave, MODELS, flowFor, startApproval, adoptOldLeave, canDecide, canWithdraw, isWaitingFor, decide, same };

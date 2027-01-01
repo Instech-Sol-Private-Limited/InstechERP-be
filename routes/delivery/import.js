@@ -1,12 +1,12 @@
-// Importing projects from a file: look first, then save. For whoever may add projects.
+// Importing projects from a file: look first, then save. Everybody else asks for it under Import and export.
 const express = require('express');
 const User = require('../../models/User');
-const { protect, requirePermission, restrictTo } = require('../../middleware/auth');
-const { fail, projectFilter, route } = require('../../utils/projects/access');
+const { protect } = require('../../middleware/auth');
+const { fail, finalSay, projectFilter, route } = require('../../utils/projects/access');
 const { build, checkEntries, save } = require('../../utils/projects/importing');
 
 const router = express.Router();
-router.use(protect, restrictTo('superadmin', 'admin'), requirePermission('projects'));
+router.use(protect, finalSay);
 
 router.post('/check', route(async (req) => checkEntries(req.body.projects, await projectFilter(req))));
 
