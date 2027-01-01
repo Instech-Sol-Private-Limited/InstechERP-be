@@ -8,7 +8,9 @@
     "dev": "nodemon server.js",
     "seed": "node seed.js",
     "recalculate": "node scripts/recalculate-projects.js",
-    "setup-ai": "node scripts/setup-ai.js"
+    "setup-ai": "node scripts/setup-ai.js",
+    "flush": "node scripts/flush-database.js",
+    "flush:undo": "node scripts/flush-database.js --undo"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
