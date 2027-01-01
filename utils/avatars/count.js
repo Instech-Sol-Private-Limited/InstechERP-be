@@ -7,7 +7,7 @@ const User = require('../../models/User');
 const { addDays, addMonths, todayKey } = require('../calendar');
 const { hasFullAccess } = require('../roles');
 const { addGoals, attendanceOf, lastDayOf, mondayOf, workBetween } = require('./events');
-const { ATTENDANCE, CUT, PER_MONTH, POINTS, RULES, TEAM_GOAL, WEIGHTS, craftOf, levelFor, rankOf, suitFor } = require('./rules');
+const { ATTENDANCE, CUT, PER_MONTH, POINTS, RULES, TEAM_GOAL, WEIGHTS, levelFor, rankOf, suitFor } = require('./rules');
 
 const monthOf = (day) => day.slice(0, 7);
 const nextMonth = (month) => monthOf(addMonths(`${month}-01`, 1));
@@ -29,7 +29,7 @@ async function peopleOf(owner) {
   const [employees, users, avatars] = await Promise.all([
     Employee.find({ owner, status: 'active' }).select('employeeName designation department manager dateOfJoining employmentType probationEndsOn confirmedOn shift').sort('employeeName').lean(),
     User.find({ $or: [{ _id: owner }, { companyOwner: owner }], status: 'active' }).select('name role employee createdAt').lean(),
-    Avatar.find({ owner }).select('person look rank').lean(),
+    Avatar.find({ owner }).select('person rank').lean(),
   ]);
   const all = [
     ...employees.map((employee) => {
@@ -43,7 +43,7 @@ async function peopleOf(owner) {
     let byJob = rankOf(p);
     const probation = p.employee?.probationEndsOn && !p.employee.confirmedOn && todayKey(p.employee.probationEndsOn) >= todayKey();
     if (probation && byJob < 3) byJob = 0;
-    return { ...p, craft: craftOf(p), byJob, rank: own?.rank ?? byJob, chosen: own?.rank != null, look: own?.look || null };
+    return { ...p, byJob, rank: own?.rank ?? byJob, chosen: own?.rank != null };
   });
 }
 
@@ -150,7 +150,9 @@ async function countAll(owner) {
     const past = [...saved, ...live].filter((m) => String(m.person) === String(p._id));
     const months = monthsHere(p.joined, today);
     const lifetime = sum(past.map((m) => m.total)) + month.total + months * PER_MONTH;
-    return { ...p, ...month, past, months, lifetime, level: levelFor(lifetime) };
+    // The card earned last month stays for this one, so nobody goes back to nothing on the 1st.
+    const last = past.find((m) => nextMonth(m.month) === monthOf(today));
+    return { ...p, ...month, card: Math.max(month.suit, last?.suit || 0), past, months, lifetime, level: levelFor(lifetime) };
   });
   return { today, settings, rules, everybody, members, teamDone: counted.teamDone };
 }
