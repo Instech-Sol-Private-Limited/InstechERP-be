@@ -14,6 +14,7 @@ const LeaveRequest = require('../models/LeaveRequest');
 const PerformanceReview = require('../models/PerformanceReview');
 const Shift = require('../models/Shift');
 const EmployeeAsset = require('../models/EmployeeAsset');
+const Mailbox = require('../models/Mailbox');
 const Journey = require('../models/Journey');
 const Settlement = require('../models/Settlement');
 const StaffLoan = require('../models/StaffLoan');
@@ -32,6 +33,7 @@ const { containsText } = require('../utils/query');
 const { MANAGER_ROLES, PORTAL_ROLES } = require('../utils/roles');
 const { canSeeSalaries } = require('../utils/salaryAccess');
 const { credentials, followDesignation, giveOneTimePassword, openLogin } = require('../utils/hr/logins');
+const { tryCreate } = require('../utils/hr/companyEmail');
 const { employeeEvent } = require('../utils/recordEvents');
 
 // Project managers get the directory only, without salary, bank or identity details.
@@ -137,12 +139,15 @@ router.post('/', canManage, dropSalaryInput, checkShift, checkManager, checkDevi
   try {
     const errors = validationResult(req);
     if (!errors.isEmpty()) return res.status(400).json({ success: false, errors: errors.array() });
-    const employee = await Employee.create({ ...req.body, owner: req.companyOwnerId });
+    // `createEmail` is the part before the @ of a company email that is still to be made.
+    const { createEmail, companyEmail: _made, slackInvite: _sent, ...record } = req.body;
+    const added = await Employee.create({ ...record, owner: req.companyOwnerId });
+    const { employee, result: companyEmail } = await tryCreate({ employee: added, localPart: createEmail, actor: req.user });
     const login = await openLogin({ employee, actor: req.user });
     employeeEvent('people.employee_added', employee, { owner: req.companyOwnerId, actor: req.user._id });
     if (employee.deviceUserId) await recordPunches(employee);
     // The answer has the one-time password, which is not kept anywhere.
-    res.status(201).json({ success: true, data: { ...hideSalary(req.user, employee), login } });
+    res.status(201).json({ success: true, data: { ...hideSalary(req.user, employee), login, companyEmail } });
   } catch (err) { next(err); }
 });
 
@@ -190,7 +195,7 @@ router.put('/:id/portal-account', canManage, [
         employee.email = email;
         await employee.save();
       }
-      const login = await openLogin({ employee: { ...employee.toObject(), email }, actor: req.user });
+      const login = await openLogin({ employee, actor: req.user, signInEmail: email });
       if (role && login.state === 'ready' && role !== login.role) {
         await User.updateOne({ employee: employee._id }, { role });
         login.role = role;
@@ -219,6 +224,7 @@ router.delete('/:id', canManage, async (req, res, next) => {
     await Promise.all([
       User.deleteMany({ _id: { $in: logins } }),
       forgetPeople(logins),
+      Mailbox.deleteMany({ employee: employee._id, people: { $size: 0 } }),
       Picture.deleteMany({ user: { $in: logins } }),
       User.updateMany({ employee: employee._id }, { employee: null }), // a staff login stays
       PerformanceReview.deleteMany({ employee: employee._id }),

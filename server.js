@@ -52,6 +52,7 @@ app.use('/api/policies', require('./routes/policies'));
 app.use('/api/recruitment', require('./routes/recruitment'));
 app.use('/api/journeys', require('./routes/journeys'));
 app.use('/api/hr', require('./routes/hr'));
+app.use('/api/company-email', require('./routes/companyEmail'));
 app.use('/api/accounts/invoices', require('./routes/accounts/invoices'));
 app.use('/api/accounts/bills', require('./routes/accounts/bills'));
 app.use('/api/accounts/cash', require('./routes/accounts/cash'));
@@ -130,6 +131,7 @@ mongoose
     console.log('✅ MongoDB connected');
     require('./automation/engine').start();
     require('./utils/founder/weekly').start();
+    require('./utils/hr/slackInvites').start();
     require('./automation/flows').installAll().catch((err) => console.error('Department flows:', err));
     require('./utils/ai/analysis').start();
     app.listen(PORT, () => {

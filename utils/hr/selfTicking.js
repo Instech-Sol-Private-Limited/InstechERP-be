@@ -12,6 +12,7 @@ const TITLES = Object.values(SEEN_STEPS);
 
 async function done(title, employee) {
   if (title === SEEN_STEPS.setUp) return !!employee.manager && !!(employee.probationEndsOn || employee.confirmedOn);
+  if (title === SEEN_STEPS.email) return !!employee.companyEmail;
   if (title === SEEN_STEPS.payroll) return employee.basicSalary > 0 && !!employee.bankAccountNumber;
   if (title === SEEN_STEPS.property) {
     const assets = await EmployeeAsset.find({ employee: employee._id }).select('returnedOn').lean();
@@ -26,7 +27,7 @@ async function done(title, employee) {
 async function tickSeen(owner) {
   const journeys = await Journey.find({ owner, status: 'active', steps: { $elemMatch: { title: { $in: TITLES }, doneAt: null } } }).lean();
   if (!journeys.length) return;
-  const people = await Employee.find({ _id: { $in: journeys.map((j) => j.employee) } }).select('owner department manager probationEndsOn confirmedOn basicSalary bankAccountNumber').lean();
+  const people = await Employee.find({ _id: { $in: journeys.map((j) => j.employee) } }).select('owner department manager probationEndsOn confirmedOn basicSalary bankAccountNumber companyEmail').lean();
   for (const j of journeys) {
     const employee = people.find((p) => String(p._id) === String(j.employee));
     if (!employee) continue;

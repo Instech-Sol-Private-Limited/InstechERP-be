@@ -8,6 +8,7 @@ const Employee = require('../../models/Employee');
 const User = require('../../models/User');
 const { MANAGER_ROLES, hasFullAccess, isPortalRole } = require('../roles');
 const { fail, same } = require('./access');
+const { openFor } = require('./companyEmail');
 
 const PASSWORD_DAYS = 14;
 const LETTERS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // none that look alike
@@ -27,13 +28,15 @@ function giveOneTimePassword(user, employee) {
 const setRole = (user, role) => user.set({ role, permissions: {} }); // an empty set falls back to what the role has
 const credentials = (user, password) => ({ email: user.email, role: user.role, ...(password && { password, expiresAt: user.passwordExpiresAt }) });
 
-async function createLogin({ employee, actor }) {
+// `signInEmail` is one that HR typed. Otherwise it is the company email, or else the email on the record.
+async function createLogin({ employee, actor, signInEmail }) {
   if (employee.status !== 'active') return null;
   const known = await User.findOne({ employee: employee._id }).select('email role').lean();
   if (known) return { state: 'exists', email: known.email, role: known.role };
-  if (!employee.email) return { state: 'no_email' };
-  const email = cleanEmail(employee.email);
-  if (!email) return { state: 'bad_email', email: employee.email };
+  const wanted = signInEmail || employee.companyEmail || employee.email;
+  if (!wanted) return { state: 'no_email' };
+  const email = cleanEmail(wanted);
+  if (!email) return { state: 'bad_email', email: wanted };
   if (await User.exists({ email })) return { state: 'email_taken', email };
   const designation = employee.designationRef && (await Designation.findById(employee.designationRef).select('role').lean());
   const role = designation?.role || 'employee';
@@ -47,6 +50,7 @@ async function createLogin({ employee, actor }) {
     if (err.code === 11000) return { state: 'email_taken', email };
     throw err;
   }
+  await openFor(employee, user);
   return now ? { state: 'ready', ...credentials(user, password) } : { state: 'waiting', email, role };
 }
 

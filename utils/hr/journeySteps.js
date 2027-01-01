@@ -14,6 +14,7 @@ const SETTLEMENT_STEPS = {
 
 // These are ticked by themselves once the ERP sees that they are done (utils/hr/selfTicking.js).
 const SEEN_STEPS = {
+  email: 'Create the company email',
   setUp: 'Set their shift, manager and probation end date',
   payroll: 'Add them to payroll',
   policies: 'Read and confirm the company policies',
@@ -29,7 +30,8 @@ const DEFAULT_STEPS = {
     step(-3, 'hr', 'Prepare the laptop, desk and access card, and write them down under Company property'),
     step(-3, 'manager', 'Prepare a 30, 60 and 90 day plan with clear goals'),
     step(-2, 'manager', 'Tell the team who is joining, and choose a buddy'),
-    step(-1, 'hr', 'Create the company email, and hand over the ERP sign-in details'),
+    step(-1, 'hr', SEEN_STEPS.email),
+    step(-1, 'hr', 'Hand over the ERP sign-in details'),
     step(-1, 'manager', 'Ask for access to code, project tools and chat, only what the job needs'),
     step(0, 'hr', 'Welcome them, show the office and add them to the attendance device'),
     step(0, 'hr', SEEN_STEPS.setUp),
