@@ -56,7 +56,7 @@ router.post('/', checkEmployee, [
     if (!(await isCompanyEmail(req.body.email))) return res.status(400).json({ success: false, message: companyEmailMessage() });
     const existing = await User.findOne({ email: req.body.email });
     if (existing) return res.status(409).json({ success: false, message: 'Email already registered.' });
-    const user = await User.create({ ...Object.fromEntries(['name', 'email', 'password', 'currency', 'role', 'employee'].filter((k) => req.body[k] !== undefined).map((k) => [k, req.body[k]])), mustChangePassword: true, companyOwner: req.companyOwnerId, createdBy: req.user._id, permissions: req.body.permissions || undefined });
+    const user = await User.create({ ...Object.fromEntries(['name', 'email', 'password', 'currency', 'role', 'status', 'employee'].filter((k) => req.body[k] !== undefined).map((k) => [k, req.body[k]])), mustChangePassword: true, companyOwner: req.companyOwnerId, createdBy: req.user._id, permissions: req.body.permissions || undefined });
     res.status(201).json({ success: true, data: user });
   } catch (err) { next(err); }
 });
