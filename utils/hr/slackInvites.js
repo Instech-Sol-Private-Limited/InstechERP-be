@@ -4,9 +4,9 @@ const Employee = require('../../models/Employee');
 const Mailbox = require('../../models/Mailbox');
 const WelcomeSetting = require('../../models/WelcomeSetting');
 const { todayKey } = require('../calendar');
-const { deliver, load } = require('../mail/client');
-const { escapeHtml, layout, toText } = require('../mail/html');
-const { companyFor, firstName } = require('../mail/records');
+const { escapeHtml } = require('../mail/html');
+const { sendNotice } = require('../mail/notice');
+const { firstName } = require('../mail/records');
 const { tellDesk } = require('../notify');
 const { fail } = require('./access');
 
@@ -24,12 +24,16 @@ function readSlackLink(value) {
   return url.href;
 }
 
-// Their own mailbox when the ERP made it, and otherwise a shared one of the company, hr@ before others.
+// A shared mailbox of the company to send from, hr@ before others.
+async function sharedSender(owner) {
+  const shared = await Mailbox.find({ owner, shared: true, needsPassword: false }).select('+secret').sort('createdAt').lean();
+  return shared.find((b) => b.address.startsWith('hr@')) || shared[0] || null;
+}
+
+// Their own mailbox when the ERP made it, and otherwise a shared one.
 async function senderFor(employee) {
   const own = await Mailbox.findOne({ owner: employee.owner, employee: employee._id, shared: false }).select('+secret').lean();
-  if (own) return own;
-  const shared = await Mailbox.find({ owner: employee.owner, shared: true, needsPassword: false }).select('+secret').sort('createdAt').lean();
-  return shared.find((b) => b.address.startsWith('hr@')) || shared[0] || null;
+  return own || sharedSender(employee.owner);
 }
 
 // Without any link the company does not use this, so nothing waits. With one that ran out, it waits for the new one.
@@ -45,14 +49,11 @@ async function queueInvite(employee) {
 async function sendInvite(employee, link) {
   const box = await senderFor(employee);
   if (!box) throw fail(409, 'There is no mailbox in the ERP to send from.');
-  const company = await companyFor(employee.owner);
-  const html = `<p>Hi ${escapeHtml(firstName(employee.employeeName))},</p><p>Welcome to ${escapeHtml(company.name)}. The team talks on Slack. Open the link below and sign up with this email address, ${escapeHtml(employee.companyEmail)}.</p><p><a href="${escapeHtml(link)}">Join us on Slack</a></p><p>If the link does not open, copy this address into your browser:<br>${escapeHtml(link)}</p>`;
-  const MailComposer = load('nodemailer/lib/mail-composer');
-  const mail = new MailComposer({
-    from: { name: company.name, address: box.address }, to: { name: employee.employeeName, address: employee.companyEmail },
-    subject: 'Your invite to our Slack', text: toText(html), html: layout(html, true, company), disableFileAccess: true, disableUrlAccess: true,
-  }).compile();
-  await deliver(box, { from: box.address, to: [employee.companyEmail] }, await mail.build());
+  const write = (company) => ({
+    subject: 'Your invite to our Slack',
+    html: `<p>Hi ${escapeHtml(firstName(employee.employeeName))},</p><p>Welcome to ${escapeHtml(company.name)}. The team talks on Slack. Open the link below and sign up with this email address, ${escapeHtml(employee.companyEmail)}.</p><p><a href="${escapeHtml(link)}">Join us on Slack</a></p><p>If the link does not open, copy this address into your browser:<br>${escapeHtml(link)}</p>`,
+  });
+  await sendNotice({ owner: employee.owner, box, to: { name: employee.employeeName, address: employee.companyEmail }, write });
 }
 
 async function attempt(found) {
@@ -104,4 +105,4 @@ function start() {
   setInterval(sendWaiting, 60 * 1000).unref();
 }
 
-module.exports = { LINK_PAGE, queueInvite, readSlackLink, sendWaiting, start, works };
+module.exports = { LINK_PAGE, queueInvite, readSlackLink, sendWaiting, sharedSender, start, works };

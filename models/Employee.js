@@ -11,6 +11,8 @@ const employeeSchema = new mongoose.Schema(
     companyEmailTyped: { type: Boolean, default: false }, // HR typed one that existed already, so they can correct it
     // null = not invited. While it waits, `next` is when it is tried again (utils/hr/slackInvites.js).
     slackInvite: { type: new mongoose.Schema({ state: { type: String, enum: ['waiting', 'sent', 'failed'] }, at: Date, tries: Number, next: Date }, { _id: false }), default: null },
+    // When HR last emailed them how to sign in, and where to (utils/hr/accessEmail.js).
+    accessSent: { type: new mongoose.Schema({ at: Date, to: String }, { _id: false }), default: null },
     cnic: { type: String, trim: true, default: '' },
     // The person keeps these up to date under My account.
     address: { type: String, trim: true, maxlength: 300, default: '' },

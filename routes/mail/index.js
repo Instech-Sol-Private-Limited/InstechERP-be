@@ -122,7 +122,7 @@ router.patch('/boxes/:id', changeable, connecting.limiter, route(async (req) => 
     // For a mailbox the ERP made, this is where its owner chooses the password. Others were changed elsewhere first.
     if (await changePassword(box, password)) box.passwordSetAt = new Date();
     else await tryLogin(req, box, password);
-    box.set({ secret: encrypt(password, box.address), needsPassword: false });
+    box.set({ secret: encrypt(password, box.address), needsPassword: false, ownPassword: true });
     box.markModified('needsPassword'); // the old password may have been refused in the meantime
   }
   await box.save();
