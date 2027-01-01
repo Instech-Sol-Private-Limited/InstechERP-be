@@ -11,6 +11,7 @@ const { tellUsers } = require('../utils/notify');
 const { hasFullAccess } = require('../utils/roles');
 const { forget, monthOf, nextMonth, peopleOf, rulesIn, seesPoints, settingsOf, stateOf, takesPart } = require('../utils/avatars/count');
 const { mondayOf } = require('../utils/avatars/events');
+const { cleanArt } = require('../utils/avatars/art');
 const { ATTENDANCE, RULES, questFor } = require('../utils/avatars/rules');
 
 const router = express.Router();
@@ -27,7 +28,9 @@ const isId = (id) => mongoose.isValidObjectId(id);
 // Nobody confirms their own; it is for the manager, and without one for HR.
 const confirms = (user, p) => String(p._id) !== String(user.employee || user._id) && (hasFullAccess(user) || same(p.manager, user) || (user.role === 'hr' && !p.manager));
 
-const brief = (p) => ({ _id: p._id, name: p.name, job: p.job, department: p.department, rank: p.rank });
+// What the card says for a login without an employee record.
+const TITLES = { superadmin: 'Founder', operations_manager: 'Operations Manager', project_manager: 'Project Manager', bd_manager: 'BD Manager', bd: 'Business Development', hr: 'HR', accountant: 'Accounts', admin: 'Administration', developer: 'Developer' };
+const brief = (p) => ({ _id: p._id, name: p.name, job: p.job || (!p.employee && TITLES[p.role]) || '', department: p.department, rank: p.rank, craft: p.craft, art: p.art });
 
 async function meIn(req) {
   const state = await stateOf(req.companyOwnerId);
@@ -82,18 +85,18 @@ router.get('/today', route(async (req) => {
   const state = await stateOf(req.companyOwnerId);
   const me = state.members.find((p) => String(p._id) === ownId(req));
   if (!me) return null;
-  return { ...brief(me), total: me.total, suit: me.suit, card: me.card, level: me.level, cut: state.rules.cut };
+  return { ...brief(me), total: me.total, suit: me.suit, card: me.card, level: me.level, lifetime: me.lifetime };
 }));
 
 router.get('/team', route(async (req) => {
-  const { members, settings, rules, teamDone, today } = await stateOf(req.companyOwnerId);
+  const { members, rules, teamDone, today } = await stateOf(req.companyOwnerId);
   if (!hasFullAccess(req.user) && !members.some((p) => String(p._id) === ownId(req))) throw fail(404, 'The cards are not switched on for you.');
   return {
     today,
     goal: { count: rules.teamGoal, done: Math.min(rules.teamGoal, teamDone), points: rules.points.team },
     people: members.map((p) => {
       const sees = seesPoints(req.user, p);
-      return { ...brief(p), me: String(p._id) === ownId(req), level: p.level, card: settings.showSuits || sees ? p.card : null, ...(sees && { total: p.total, points: p.points, most: p.most }) };
+      return { ...brief(p), me: String(p._id) === ownId(req), level: p.level, ...(sees && { total: p.total, points: p.points, most: p.most }) };
     }),
   };
 }));
@@ -157,6 +160,15 @@ router.put('/rank/:person', finalSay, route(async (req) => {
   const person = (await peopleOf(req.companyOwnerId)).find((p) => String(p._id) === req.params.person);
   if (!person) throw fail(404, 'This person was not found.');
   await Avatar.updateOne({ person: person._id }, { $set: { rank }, $setOnInsert: { owner: req.companyOwnerId } }, { upsert: true });
+  return null;
+}));
+
+// The person on somebody's own card: a ready one, or a face drawn from their photo on their own device.
+router.put('/art', route(async (req) => {
+  const { me } = await meIn(req);
+  const art = req.body.art === null ? null : cleanArt(req.body.art);
+  if (req.body.art && !art) throw fail(400, 'This card could not be saved. Please try the photo again.');
+  await Avatar.updateOne({ person: me._id }, { $set: { art, look: null }, $setOnInsert: { owner: req.companyOwnerId } }, { upsert: true });
   return null;
 }));
 
