@@ -2,7 +2,7 @@
 // npm run flush -- --keep=Policy,Vendor --clear=Shift
 // A model that is in neither list stops the command, so a new one is never cleared by accident.
 const KEEP = {
-  'Designations, shifts and steps': ['Designation', 'Shift', 'JourneyTemplate', 'ApprovalFlow', 'Policy'],
+  'Designations, shifts and steps': ['Designation', 'Shift', 'JourneyTemplate', 'ApprovalFlow', 'Policy', 'PolicySetting'],
   'Attendance device and rules': ['AttendanceDevice', 'AttendanceSetting'],
   'Document templates and letterhead': ['DocTemplate', 'Letterhead'],
   'Email and Slack settings': ['Mailbox', 'MailTemplate', 'WelcomeSetting'],

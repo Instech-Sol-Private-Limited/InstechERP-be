@@ -6,6 +6,7 @@ const FounderSetting = require('../../models/FounderSetting');
 const Letterhead = require('../../models/Letterhead');
 const MeetingSetting = require('../../models/MeetingSetting');
 const MoneyAccount = require('../../models/MoneyAccount');
+const Policy = require('../../models/Policy');
 const Project = require('../../models/Project');
 const Shift = require('../../models/Shift');
 const User = require('../../models/User');
@@ -19,7 +20,7 @@ const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} an
 async function setupFor(owner, user) {
   const setting = await FounderSetting.findOne({ owner }).select('setupHidden').lean();
   if (setting?.setupHidden) return null;
-  const [shift, roles, employees, alone, allowance, account, accounts, letterhead, project, hours] = await Promise.all([
+  const [shift, roles, employees, alone, allowance, account, accounts, letterhead, project, hours, policy] = await Promise.all([
     Shift.exists({ owner }),
     User.find({ companyOwner: owner, status: 'active', role: { $in: LEADERS.map(([role]) => role) } }).distinct('role'),
     Employee.countDocuments({ owner, status: 'active' }),
@@ -30,6 +31,7 @@ async function setupFor(owner, user) {
     Letterhead.exists({ owner }),
     Project.exists({ user: { $in: await membersOf(owner) } }),
     MeetingSetting.exists({ owner, 'hours.0': { $exists: true } }),
+    Policy.exists({ owner, archived: false, current: { $ne: null } }),
   ]);
   const missing = LEADERS.filter(([role]) => !roles.includes(role)).map(([, name]) => name);
   const steps = [
@@ -39,6 +41,7 @@ async function setupFor(owner, user) {
     { key: 'leaders', label: 'Give the departments their people', detail: missing.length ? `Nobody has a login yet for: ${list(missing)}` : '', href: '/hr?tab=employees', done: !missing.length },
     // One person at the top has no manager.
     { key: 'managers', label: 'Choose a manager for everybody', detail: employees ? `${alone} of ${employees} have none. Their requests skip the manager` : 'Leave and other requests go to them first', href: '/hr?tab=employees', done: employees > 0 && alone <= 1 },
+    { key: 'policies', label: 'Read and publish the company policies', detail: 'They are written and waiting as drafts. Answer the company rules first', href: '/hr?tab=policies', done: !!policy },
     { key: 'bank', label: 'Add the bank accounts', detail: 'With the balance of today, so the ERP knows how long the money lasts', href: '/accounts?tab=bank', done: !!account },
     { key: 'pay', label: 'Write down how clients pay you', detail: 'It is printed on every invoice', href: '/accounts?tab=settings', done: !!accounts?.company?.payTo },
     { key: 'paper', label: 'Upload the letterhead', detail: 'Letters and contracts are written on it', href: '/documents/letterhead', done: !!letterhead },

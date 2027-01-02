@@ -7,7 +7,8 @@ const User = require('../models/User');
 const { protect } = require('../middleware/auth');
 const { fail, finalSay, hrOnly, pick, route } = require('../utils/hr/access');
 const { audienceOf, confirmBy, isFor } = require('../utils/hr/policies');
-const templates = require('../utils/hr/policyTemplates');
+const { changedSince, checkFacts, factsFor, saveAnswers, write } = require('../utils/hr/policyFacts');
+const { TEMPLATES } = require('../utils/hr/policyTemplates');
 const { addMonths, todayKey } = require('../utils/calendar');
 const { emitEvent } = require('../utils/events');
 const { hasFullAccess } = require('../utils/roles');
@@ -60,10 +61,14 @@ const find = async (req) => {
   return policy;
 };
 
+// The draft as people would read it today, and the rules that changed since the policy was published.
+const shownOf = (p, facts) => ({ shown: p.draft ? write(p.draft, facts) : null, changed: p.current && !p.archived ? changedSince(p.current.facts, facts) : [] });
+
 router.get('/', route(async (req) => {
   const owner = req.companyOwnerId;
-  const [policies, employees, confirmed] = await Promise.all([
-    Policy.find({ owner }).select('-history.body').populate('draftBy current.publishedBy', 'name').sort('-updatedAt').lean(),
+  const [facts, policies, employees, confirmed] = await Promise.all([
+    factsFor(owner),
+    Policy.find({ owner }).select('-history.body -history.source -history.facts').populate('draftBy current.publishedBy', 'name').sort('-updatedAt').lean(),
     Employee.find({ owner, status: 'active' }).select('department').lean(),
     PolicyAcknowledgement.find({ owner }).select('policy version employee').lean(),
   ]);
@@ -72,11 +77,15 @@ router.get('/', route(async (req) => {
     const audience = p.current ? audienceOf(p.current, employees) : [];
     const ids = new Set(audience.map((e) => String(e._id)));
     const count = p.current ? confirmed.filter((c) => String(c.policy) === String(p._id) && c.version === p.current.version && ids.has(String(c.employee))).length : 0;
-    return { ...p, audience: audience.length, confirmed: count, reviewDue: !p.archived && !!p.nextReview && p.nextReview <= today };
+    return { ...p, ...shownOf(p, facts), audience: audience.length, confirmed: count, reviewDue: !p.archived && !!p.nextReview && p.nextReview <= today };
   });
 }));
 
-router.get('/templates', route(async () => templates));
+router.get('/templates', route(async () => TEMPLATES));
+
+// The company rules that the policies are filled in with.
+router.get('/rules', route((req) => factsFor(req.companyOwnerId)));
+router.put('/rules', route((req) => saveAnswers(req.companyOwnerId, req.user, req.body)));
 
 // Who has confirmed the current version, and who has not.
 router.get('/:id/confirmations', route(async (req) => {
@@ -98,26 +107,42 @@ router.get('/:id/confirmations', route(async (req) => {
 
 const readContent = (body) => {
   const data = pick(body, CONTENT_FIELDS);
+  checkFacts({ title: data.title || '', summary: data.summary || '', body: data.body || '' });
   if (data.departments) data.departments = [...new Set([].concat(data.departments).map((d) => String(d).trim()).filter(Boolean))];
   return data;
 };
 
 router.post('/', route(async (req) => Policy.create({ owner: req.companyOwnerId, draft: readContent(req.body), draftStatus: 'draft', draftBy: req.user._id }), 201));
 
+// What the next version starts from: the draft, or the published text with its {{rules}} instead of their values.
+function baseOf(policy) {
+  if (policy.draft) return policy.draft.toObject();
+  const current = policy.current?.toObject();
+  return { ...pick(current, CONTENT_FIELDS.filter((k) => k !== 'changeNote')), ...current?.source };
+}
+
 // Changes go into the draft. What employees read stays the same until the draft is approved.
 router.patch('/:id', route(async (req) => {
   const policy = await find(req);
   if (policy.archived) throw fail(409, 'Bring this policy back before changing it.');
-  const base = policy.draft || pick(policy.current?.toObject(), CONTENT_FIELDS.filter((k) => k !== 'changeNote'));
-  const plain = base.toObject ? base.toObject() : base;
-  policy.set({ draft: { ...plain, ...readContent(req.body) }, draftStatus: 'draft', draftBy: req.user._id });
+  policy.set({ draft: { ...baseOf(policy), ...readContent(req.body) }, draftStatus: 'draft', draftBy: req.user._id });
   await policy.save();
   return policy;
 }));
 
+// Publishing puts today's rules in the text, so what people confirmed never changes by itself.
+async function readyText(req, draft) {
+  checkFacts(draft);
+  const { facts, ...text } = write(draft, await factsFor(req.companyOwnerId));
+  const open = `${text.title}\n${text.summary}\n${text.body}`.match(/\[[^\]\n]+\]/g);
+  if (open) throw fail(400, `Fill in what is in square brackets first: ${[...new Set(open)].slice(0, 3).join(', ')}${open.length > 3 ? ' and more' : ''}`);
+  return { ...text, facts: facts.map(({ key, label, value }) => ({ key, label, value })) };
+}
+
 async function publish(req, policy) {
   const version = (policy.current?.version || 0) + 1;
-  const next = { ...pick(policy.draft.toObject(), CONTENT_FIELDS), version, publishedAt: new Date(), publishedBy: req.user._id };
+  const draft = pick(policy.draft.toObject(), CONTENT_FIELDS);
+  const next = { ...draft, ...(await readyText(req, draft)), source: pick(draft, ['title', 'summary', 'body']), version, publishedAt: new Date(), publishedBy: req.user._id };
   const updated = await Policy.findOneAndUpdate(
     { _id: policy._id, draftStatus: policy.draftStatus, updatedAt: policy.updatedAt },
     {
@@ -138,11 +163,10 @@ router.post('/:id/send', route(async (req) => {
   const policy = await find(req);
   if (policy.archived || policy.draftStatus !== 'draft' || !policy.draft) throw fail(409, 'There is no draft to send.');
   if (!policy.draft.body) throw fail(400, 'Write the policy before sending it.');
-  const open = `${policy.draft.title}\n${policy.draft.summary}\n${policy.draft.body}`.match(/\[[^\]\n]+\]/g);
-  if (open) throw fail(400, `Fill in what is in square brackets first: ${[...new Set(open)].slice(0, 3).join(', ')}${open.length > 3 ? ' and more' : ''}`);
+  await readyText(req, policy.draft.toObject());
   if (policy.current && !policy.draft.changeNote) throw fail(400, 'Say what changed, so people know what to look for.');
   if (hasFullAccess(req.user)) return publish(req, policy);
-  policy.set({ draftStatus: 'waiting', sentBack: '' });
+  policy.set({ draftStatus: 'waiting', sentBack: '', draftBy: policy.draftBy || req.user._id });
   await policy.save();
   emitEvent('hr.policy.sent_for_approval', { owner: req.companyOwnerId, actor: req.user._id, employee: null, record: recordOf(policy, policy.draft), data: { category: policy.draft.category } });
   return policy;
@@ -157,6 +181,18 @@ router.post('/:id/answer', finalSay, route(async (req) => {
   policy.set({ draftStatus: 'draft', sentBack: comment.slice(0, 500) });
   await policy.save();
   emitEvent('hr.policy.returned', { owner: req.companyOwnerId, actor: req.user._id, employee: null, people: { writer: policy.draftBy }, record: recordOf(policy, policy.draft), data: { category: policy.draft.category } });
+  return policy;
+}));
+
+// Some of the company's rules changed: the same text with today's figures, as a draft.
+router.post('/:id/refresh', route(async (req) => {
+  const policy = await find(req);
+  if (!policy.current || policy.archived || policy.draft) throw fail(409, 'This policy has a draft already.');
+  const changed = changedSince(policy.current.facts, await factsFor(req.companyOwnerId));
+  if (!changed.length) throw fail(409, 'Nothing has changed since it was published.');
+  const line = (text) => text.replace(/\s*\n-?\s*/g, '; ');
+  const changeNote = changed.map((c) => `${c.label}: ${line(c.now)}, before ${line(c.was)}`).join('. ').slice(0, 300);
+  await policy.set({ draft: { ...baseOf(policy), changeNote }, draftStatus: 'draft', draftBy: req.user._id, sentBack: '' }).save();
   return policy;
 }));
 

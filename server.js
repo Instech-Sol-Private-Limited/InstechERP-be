@@ -150,6 +150,7 @@ mongoose
     require('./utils/meetings/reminders').start();
     require('./utils/accounts/repeats').start();
     require('./utils/hr/slackInvites').start();
+    require('./utils/hr/policyTemplates').addPoliciesForAll().catch((err) => console.error('Company policies:', err));
     require('./automation/flows').installAll().catch((err) => console.error('Department flows:', err));
     require('./utils/ai/analysis').start();
     app.listen(PORT, () => {
