@@ -13,6 +13,8 @@ const SOURCES = [
   { key: 'proposalsSent', name: 'Proposals sent', unit: 'proposals', better: 'higher', target: 100 },
   { key: 'proposalsViewed', name: 'Proposals viewed by the client', unit: '%', better: 'higher', target: 30 },
   { key: 'proposalsAnswered', name: 'Proposals answered', unit: '%', better: 'higher', target: 10 },
+  { key: 'peopleContacted', name: 'People contacted by the outreach team', unit: 'people', better: 'higher', target: 200 },
+  { key: 'outreachAnswered', name: 'Outreach contacts who answered', unit: '%', better: 'higher', target: 5 },
   { key: 'clientsWon', name: 'Clients won', unit: 'clients', better: 'higher', target: 3 },
 ];
 module.exports = { SOURCES, SOURCE_KEYS: SOURCES.map((s) => s.key) };

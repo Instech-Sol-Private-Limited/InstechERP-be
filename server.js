@@ -92,6 +92,7 @@ app.use('/api/development/notes', require('./routes/development/notes'));
 app.use('/api/development/skills', require('./routes/development/skills'));
 app.use('/api/development', require('./routes/development'));
 app.use('/api/bd/proposals', require('./routes/bd/proposals'));
+app.use('/api/bd/prospects', require('./routes/bd/prospects'));
 app.use('/api/bd/leads', require('./routes/bd/leads'));
 app.use('/api/bd/payments', require('./routes/bd/payments'));
 app.use('/api/bd', require('./routes/bd'));

@@ -6,12 +6,16 @@ const Lead = require('../../models/Lead');
 const Project = require('../../models/Project');
 const Proposal = require('../../models/Proposal');
 const { protect } = require('../../middleware/auth');
-const { bdOnly, bdPeople, companyMembers, fail, finalSay, managersOnly, mine, paymentsOnly, pick, projectsFor, readDay, readPerson, route, runsAccounts, runsBd, same, settingsFor } = require('../../utils/bd/access');
+const { bdOnly, bdPeople, companyMembers, fail, finalSay, managersOnly, mine, paymentsOnly, peopleIn, pick, projectsFor, readDay, readPerson, route, runsAccounts, runsBd, same, settingsFor, teamOnly } = require('../../utils/bd/access');
+const { measureTouches, touchesIn } = require('../../utils/bd/outreach');
+const { TEAMS, TEAM_KEYS, teamOf, teamsOf } = require('../../utils/bd/teams');
 const { FIGURES, incentives, monthFigures } = require('../../utils/bd/metrics');
 const { handovers } = require('../../utils/bd/handovers');
 const { stagesOf } = require('../../utils/bd/stages');
 const { todoFor } = require('../../utils/bd/today');
-const { addMonths, isMonthKey, todayKey } = require('../../utils/calendar');
+const { addDays, addMonths, isMonthKey, todayKey } = require('../../utils/calendar');
+const { tellUsers } = require('../../utils/notify');
+const User = require('../../models/User');
 const { getCurrencySetting, toUSD } = require('../../utils/currency');
 const { hasFullAccess } = require('../../utils/roles');
 
@@ -33,25 +37,63 @@ router.get('/count', route(async (req) => {
 router.get('/today', bdOnly, route(async (req) => {
   const today = todayKey();
   const month = today.slice(0, 7);
-  const [{ items, stages }, sentToday, sentMonth, open, won, people, setting] = await Promise.all([
+  const [{ items, stages }, sentToday, sentMonth, open, won, people, setting, buyers, touches] = await Promise.all([
     todoFor(req),
-    Proposal.find({ ...mine(req, 'by'), sentOn: today }).select('by').lean(),
+    Proposal.find({ ...mine(req, 'by'), sentOn: today }).select('by team').lean(),
     Proposal.countDocuments({ ...mine(req, 'by'), sentOn: { $gte: `${month}-01`, $lte: today } }),
     Lead.countDocuments({ ...mine(req, 'bd'), status: { $in: Lead.OPEN } }),
     Lead.find({ ...mine(req, 'bd'), status: 'won', closedOn: { $gte: `${month}-01` } }).select('value currency').lean(),
     runsBd(req.user) ? bdPeople(req.companyOwnerId) : [],
     getCurrencySetting(req.companyOwnerId),
+    Lead.find({ ...mine(req, 'bd'), team: 'fiverr', proposal: null, repliedOn: today }).select('bd').lean(),
+    touchesIn(req.companyOwnerId, today, today, runsBd(req.user) ? null : req.user._id),
   ]);
+  const fiverr = (x) => teamOf(x) === 'fiverr';
   const usd = (list, key) => cents(list.reduce((s, x) => s + toUSD(x[key] || 0, x.currency, setting.usdToPkrRate), 0));
   return {
     today,
+    teams: teamsOf(req.user),
     items,
-    stats: { sentToday: sentToday.length, sentMonth, open, won: won.length, wonValue: usd(won, 'value'), ready: usd(stages.filter((s) => s.state === 'ready'), 'amount'), requested: usd(stages.filter((s) => s.state === 'requested'), 'amount') },
+    stats: { sentToday: sentToday.length, buyersToday: buyers.length, contactedToday: measureTouches(touches).reached, sentMonth, open, won: won.length, wonValue: usd(won, 'value'), ready: usd(stages.filter((s) => s.state === 'ready'), 'amount'), requested: usd(stages.filter((s) => s.state === 'requested'), 'amount') },
     // What each BD logged today, for whoever leads them.
-    team: people.filter((p) => p.role === 'bd').map((p) => ({ _id: p._id, name: p.name, sent: sentToday.filter((x) => same(x.by, p)).length })),
+    team: people.filter((p) => p.role === 'bd').map((p) => ({
+      _id: p._id, name: p.name, teams: teamsOf(p),
+      upwork: sentToday.filter((x) => same(x.by, p) && !fiverr(x)).length,
+      fiverr: sentToday.filter((x) => same(x.by, p) && fiverr(x)).length + buyers.filter((x) => same(x.bd, p)).length,
+      outreach: measureTouches(touches.filter((t) => same(t.by, p))).reached,
+    })),
     // The next payments, by the date their work should be finished.
     next: stages.filter((s) => s.state === 'planned').sort((a, b) => String(a.due || '9').localeCompare(String(b.due || '9'))).slice(0, 5),
   };
+}));
+
+// ── Fiverr: the offers we sent, and the buyers who wrote or ordered by themselves ────
+router.get('/fiverr', bdOnly, teamOnly('fiverr'), route(async (req) => {
+  const month = req.query.month || todayKey().slice(0, 7);
+  if (!isMonthKey(month)) throw fail(400, 'Choose a month.');
+  const days = { $gte: `${month}-01`, $lte: addDays(addMonths(`${month}-01`, 1), -1) };
+  const manages = runsBd(req.user);
+  const [settings, offers, buyers, people] = await Promise.all([
+    settingsFor(req.companyOwnerId),
+    Proposal.find({ ...mine(req, 'by'), team: 'fiverr', sentOn: days }).populate('by', 'name').populate('lead', 'clientName status value currency project').sort('-sentOn -createdAt').lean(),
+    Lead.find({ ...mine(req, 'bd'), team: 'fiverr', proposal: null, repliedOn: days }).select('-draft -notes').populate('bd', 'name').sort('-repliedOn -createdAt').lean(),
+    manages ? peopleIn(req.companyOwnerId, 'fiverr') : [],
+  ]);
+  return { today: todayKey(), month, manages, people, profiles: settings.fiverrProfiles, gigs: settings.gigs, niches: settings.niches, offers, buyers };
+}));
+
+// ── Who works in which team ──────────────────────────────────────────────────
+router.get('/teams', managersOnly, route(async (req) => ({ people: (await bdPeople(req.companyOwnerId)).map((p) => ({ _id: p._id, name: p.name, role: p.role, teams: teamsOf(p) })) })));
+router.put('/teams/:id', managersOnly, route(async (req) => {
+  const teams = TEAM_KEYS.filter((t) => (Array.isArray(req.body.teams) ? req.body.teams : []).includes(t));
+  if (!teams.length) throw fail(400, 'Choose at least one team.');
+  const person = (await bdPeople(req.companyOwnerId)).find((p) => same(p, req.params.id));
+  if (!person) throw fail(404, 'Choose somebody from the BD team.');
+  if (person.role !== 'bd') throw fail(400, 'The BD Manager already works in every team.');
+  const added = teams.filter((t) => !teamsOf(person).includes(t));
+  await User.updateOne({ _id: person._id }, { bdTeams: teams });
+  if (added.length) await tellUsers(req.companyOwnerId, [person._id], { title: `You are in the ${added.map((t) => TEAMS[t]).join(' and ')} team`, message: 'Your new pages are in the BD menu.', link: { fiverr: '/bd?tab=fiverr', outreach: '/bd?tab=outreach' }[added[0]] || '/bd?tab=log' });
+  return null;
 }));
 
 router.get('/handovers', bdOnly, route(handovers));
@@ -96,7 +138,7 @@ router.put('/targets', finalSay, route(async (req) => {
 // ── Withdrawals. Connects are in connects.js ─────────────────────────────────
 router.get('/money', managersOnly, route(async (req) => {
   const settings = await settingsFor(req.companyOwnerId);
-  return { today: todayKey(), profiles: settings.profiles, records: await BdMoney.find({ owner: req.companyOwnerId, kind: 'withdrawal' }).populate('by', 'name').sort('-day -createdAt').lean() };
+  return { today: todayKey(), profiles: [...settings.profiles, ...settings.fiverrProfiles], records: await BdMoney.find({ owner: req.companyOwnerId, kind: 'withdrawal' }).populate('by', 'name').sort('-day -createdAt').lean() };
 }));
 const readMoney = (req, record) => {
   const data = pick(req.body, ['profile', 'amount', 'fee', 'note']);
@@ -166,13 +208,12 @@ router.put('/incentives/rate', finalSay, route(async (req) => {
 }));
 
 // ── Settings ────────────────────────────────────────────────────────────────
-router.get('/settings', managersOnly, route(async (req) => pick(await settingsFor(req.companyOwnerId), ['profiles', 'niches', 'followUpDays'])));
+router.get('/settings', managersOnly, route(async (req) => pick(await settingsFor(req.companyOwnerId), ['profiles', 'fiverrProfiles', 'gigs', 'niches', 'followUpDays', 'outreachDays', 'outreachTries'])));
 router.put('/settings', managersOnly, route(async (req) => {
   const list = (value) => [...new Set((Array.isArray(value) ? value : []).map((v) => String(v).trim()).filter(Boolean))].slice(0, 40);
   const settings = await settingsFor(req.companyOwnerId);
-  if (req.body.profiles !== undefined) settings.profiles = list(req.body.profiles);
-  if (req.body.niches !== undefined) settings.niches = list(req.body.niches);
-  if (req.body.followUpDays !== undefined) settings.followUpDays = Number(req.body.followUpDays);
+  for (const key of ['profiles', 'fiverrProfiles', 'gigs', 'niches']) if (req.body[key] !== undefined) settings[key] = list(req.body[key]);
+  for (const key of ['followUpDays', 'outreachDays', 'outreachTries']) if (req.body[key] !== undefined) settings[key] = Number(req.body[key]);
   await settings.save();
   return null;
 }));
