@@ -8,7 +8,9 @@ const PayrollRun = require('../../models/PayrollRun');
 const { convert, getCurrencySetting } = require('../currency');
 const { balances, membersOf, paymentNet, unassigned } = require('./ledger');
 const { withPayments } = require('./invoices');
+const { secondLooks } = require('./looks');
 const { lastDayOf } = require('./pay');
+const { checkedAt } = require('./statements');
 const { taxMonths } = require('./taxes');
 const { borrowedOf } = require('./borrowing');
 
@@ -43,7 +45,7 @@ async function monthResult(owner, month) {
 
 async function closeChecks(owner, month) {
   const end = lastDayOf(month);
-  const [run, salaries, accounts, held, loose, drafts, bills, sent, taxes, borrowed] = await Promise.all([
+  const [run, salaries, accounts, held, loose, drafts, bills, sent, taxes, borrowed, statements, looks] = await Promise.all([
     PayrollRun.findOne({ owner, month, status: { $ne: 'rejected' } }).select('status').lean(),
     Payroll.find({ owner, month }).select('status').lean(),
     MoneyAccount.find({ owner, archived: false, openingDate: { $lte: end } }).lean(),
@@ -54,12 +56,16 @@ async function closeChecks(owner, month) {
     Invoice.find({ owner, status: 'sent', dueDate: { $lte: end } }).lean(),
     taxMonths(owner, { from: month, to: month }),
     borrowedOf(owner),
+    checkedAt(owner, end),
+    secondLooks(owner, { until: end }),
   ]);
   const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
   const noAccount = loose.filter((r) => r.day.startsWith(month)).length;
   const unpaidSalaries = salaries.filter((s) => s.status !== 'paid').length;
   const matched = accounts.map((a) => {
-    const check = a.checks.find((c) => c.month === month);
+    // What the uploaded statement says counts before what somebody typed in.
+    const uploaded = statements.find((s) => String(s._id) === String(a._id) && s.balance !== null);
+    const check = uploaded || a.checks.find((c) => c.month === month);
     const book = held.accounts.find((x) => String(x._id) === String(a._id)).balance;
     return { name: a.name, checked: !!check, off: check ? Math.round((check.balance - book) * 100) / 100 : null };
   });
@@ -68,12 +74,17 @@ async function closeChecks(owner, month) {
   const owed = taxes.filter((t) => t.left >= 1);
   const behind = borrowed.filter((l) => l.dueOn && l.dueOn <= end);
 
+  const day = (key) => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const unfinished = statements.filter((s) => !s.covered || s.open).map((s) => `${s.name}: ${s.covered ? `${n(s.open, 'row')} still open` : s.until < end ? `uploaded until ${day(s.until)}` : 'a part of the month is missing'}`);
+
   // `must` blocks closing. The others are for a decision, not an error.
   return [
     { key: 'payroll', must: true, label: 'Salaries are approved and paid', ok: salaries.length > 0 && !unpaidSalaries && ['approved', 'paid'].includes(run?.status), detail: !salaries.length ? 'No salaries for this month' : unpaidSalaries ? `${n(unpaidSalaries, 'salary', 'salaries')} not paid` : run ? `Salary sheet: ${run.status.replaceAll('_', ' ')}` : 'The salary sheet was never sent for approval', href: '/hr?tab=payroll' },
     { key: 'accounts', must: true, label: 'All money is linked to a bank account or cash box', ok: accounts.length > 0 && !noAccount, detail: !accounts.length ? 'No bank account has been added yet' : noAccount ? `${n(noAccount, 'record')} without an account` : 'Everything is linked', href: '/accounts?tab=bank' },
     { key: 'bank', must: true, label: 'Balances match the bank statements', ok: accounts.length > 0 && !wrong.length, detail: !accounts.length ? 'No bank account has been added yet' : wrong.length ? wrong.map((m) => `${m.name}: ${m.checked ? 'does not match' : 'not checked'}`).join(', ') : `${n(matched.length, 'account')} checked`, href: '/accounts?tab=bank' },
     { key: 'drafts', must: true, label: "This month's invoices are sent", ok: !drafts, detail: drafts ? `${n(drafts, 'invoice is', 'invoices are')} still a draft` : 'No drafts left', href: '/accounts?tab=invoices' },
+    ...(statements.length ? [{ key: 'statements', must: false, label: 'Every row of the bank statements is explained', ok: !unfinished.length, detail: unfinished.length ? unfinished.join(', ') : 'Checked until the last day of the month', href: '/accounts?tab=bank' }] : []),
+    { key: 'looks', must: false, label: 'Unusual bills and expenses are looked at', ok: !looks.length, detail: looks.length ? `${n(looks.length, 'bill or expense is', 'bills and expenses are')} worth a second look` : 'Nothing stands out', href: '/accounts?tab=bills&view=looks' },
     { key: 'taxes', must: false, label: 'Tax and EOBI held back this month are deposited', ok: !owed.length, detail: owed.length ? `Rs ${Math.round(owed.reduce((s, t) => s + t.left, 0)).toLocaleString('en-US')} still to deposit` : 'Nothing left to deposit', href: '/accounts?tab=taxes' },
     { key: 'invoices', must: false, label: 'Late invoices are followed up', ok: !late, detail: late ? `${n(late, 'invoice is', 'invoices are')} past the due date` : 'No late invoices', href: '/accounts?tab=invoices' },
     { key: 'bills', must: false, label: 'Bills due this month are paid', ok: !bills, detail: bills ? `${n(bills, 'bill')} still to pay` : 'No bills left', href: '/accounts?tab=bills' },

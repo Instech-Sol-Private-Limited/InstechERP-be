@@ -10,6 +10,7 @@ const { fail, pick } = require('../hr/access');
 const { tellDesk } = require('../notify');
 const { approvalFor, billEvent } = require('./bills');
 const { describe } = require('./invoices');
+const { noteDoubleLater } = require('./looks');
 const { assertOpen } = require('./periods');
 
 const keyOf = (date) => new Date(date).toISOString().slice(0, 10);
@@ -113,6 +114,7 @@ async function makeNext(repeat) {
   if (repeat.kind === 'bill') {
     billEvent('added', item);
     billEvent('repeated', item);
+    noteDoubleLater(item);
     if (item.approval.status === 'waiting') billEvent('waiting', item);
   } else emitEvent('accounts.invoice.drafted', { owner: item.owner, ...describe(item) });
 }

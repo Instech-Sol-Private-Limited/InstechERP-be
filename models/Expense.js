@@ -36,6 +36,9 @@ const expenseSchema = new mongoose.Schema(
     // Made because an earlier one repeats (models/Repeat.js), and for which day. Never two for the same day.
     repeat: { type: mongoose.Schema.Types.ObjectId, ref: 'Repeat', default: null },
     repeatDay: { type: String, default: null },
+    // Somebody in Accounts looked at it and said it is right. `about` is 'double' when they said so while
+    // entering it, and `twice` that it looked like another one.
+    looked: { by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, at: { type: Date, default: null }, about: { type: String, enum: ['', 'double', 'all'], default: '' }, twice: { type: Boolean, default: false } },
     notAsset: { type: Boolean, default: false }, // equipment that is too small for the list of property
   },
   { timestamps: true }

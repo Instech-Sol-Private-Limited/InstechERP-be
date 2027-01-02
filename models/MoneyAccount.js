@@ -12,6 +12,7 @@ const moneyAccountSchema = new mongoose.Schema(
     archived: { type: Boolean, default: false },
     // What the bank statement said at the end of a month.
     checks: [{ _id: false, month: String, balance: Number, note: { type: String, trim: true, maxlength: 300, default: '' }, at: Date, by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' } }],
+    statementColumns: { type: Map, of: String, default: undefined }, // the headings its bank uses, as somebody chose them
   },
   { timestamps: true },
 );
