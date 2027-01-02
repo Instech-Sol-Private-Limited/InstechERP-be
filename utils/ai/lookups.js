@@ -91,7 +91,7 @@ function lookupsFor(user, salaries) {
 }
 
 // Private details nobody asks an AI about, and what only the program needs.
-const NEVER = /passw|secret|token|cnic|iban|bank(name|account)|accountnumber|accounttitle|payto|picture|image|birthday|emergency|^address$|^owner$|^user$|^__v$|deviceuser|snapshot|recovery|twostep|^deleted|^isdeleted$|^can[A-Z]|^updatedAt$/i;
+const NEVER = /passw|secret|token|cnic|iban|bank(name|account)|accountnumber|accounttitle|payto|picture|image|birthday|emergency|^address$|^owner$|^user$|^__v$|deviceuser|snapshot|recovery|twostep|^loginat$|^deleted|^isdeleted$|^can[A-Z]|^updatedAt$/i;
 const PAY = /salary|salaries|gross|net ?(pay|salary)|payroll|payslip|allowance|gratuity|\badvance/i;
 // Lists that only fill the choices of a form.
 const CHOICES = ['categories', 'areas', 'templates', 'sources', 'withholding', 'profiles', 'niches', 'receivers', 'company'];

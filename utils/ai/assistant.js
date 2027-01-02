@@ -14,8 +14,9 @@ const TURNS = 6; // earlier questions that go along
 const PAY_PAGES = ['/hr?tab=payroll', '/hr?tab=requests', '/hr?tab=employees', '/hr?tab=recruitment', '/hr?tab=offboarding', '/accounts?tab=loans', '/accounts?tab=settlements', '/accounts?tab=asks', '/accounts?tab=taxes', '/accounts?tab=close', '/portal?tab=payslips', '/portal?tab=account', '/portal?tab=requests', '/dashboard/approvals'];
 
 const ROLES = { superadmin: 'the founder and Super Admin', operations_manager: 'the Operations Manager', admin: 'an admin', hr: 'the HR manager', accountant: 'the accountant', project_manager: 'a project manager', bd_manager: 'the BD manager', developer: 'a developer', bd: 'a BD', employee: 'an employee' };
-// Pages that never go along: sign-in details, deleted records, and lists that are about to be exported.
-const CLOSED_PAGES = ['/portal?tab=account', '/dashboard/superadmin', '/dashboard/settings', '/dashboard/activity', '/data'];
+// Pages that never go along: sign-in details, deleted records, lists that are about to be exported, single lines of a bank
+// statement, answers to a staff survey, and where the logins of subscriptions are kept.
+const CLOSED_PAGES = ['/accounts?tab=bank', '/hr?tab=surveys', '/portal?tab=surveys', '/operations?tab=subscriptions', '/portal?tab=account', '/dashboard/superadmin', '/dashboard/settings', '/dashboard/activity', '/data'];
 const line = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // Why a page stays out, or nothing.
