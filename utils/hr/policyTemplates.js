@@ -345,6 +345,130 @@ const TEMPLATES = [
 - If it does not improve, you get a written plan with clear goals for {{perform.plan}} days.
 - If the goals are not met, HR and your manager decide the next step together with the Operations Manager.`),
 
+  policy('planning', 'Planning and focus', 'work', 'How we decide what to work on, finish it, and protect time to think.', `
+# What we work on
+- The company sets a few goals every quarter. Every project and every team can say which goal it helps.
+- Work on a project is planned in sprints of one or two weeks, with one goal for each sprint.
+- Work that is not in the ERP is not planned. If a client or a colleague asks you for something new, it becomes a task first.
+- Your manager decides what comes first. When everything is urgent, ask, and do not guess.
+
+# Small and finished
+- Work on at most {{plan.wip}} tasks at the same time. Finish one before you start the next.
+- A task that takes longer than {{plan.size}} working days is split into smaller ones that can each be checked.
+- Before you start, you know what the task is for, when it is due and how somebody will check it. If one of these is missing, ask.
+- A task is done when it was checked, works, and somebody else can go on with it. "Nearly done" is not done.
+
+# Every day
+- Write your daily update: what you finished, what comes next and what stops you.
+- Say that you are stuck the same day. Your manager answers it before starting anything new.
+- Log your hours on the task you worked on. We use them to plan and to price better, not to compare people.
+
+# Time to concentrate
+- Everybody gets {{plan.focus}} a day without meetings. Calls with clients are planned around it where possible.
+- A meeting has a purpose, an end and a written result. If a message is enough, send a message.
+- You do not have to answer messages at once. For something that cannot wait, people call you.
+
+# A pace we can keep
+- Long hours are no sign of good work. If a plan only works with overtime, the plan is changed.
+- Outside your shift you do not have to read or answer messages, except in an emergency that was agreed.`),
+
+  policy('quality', 'Quality, code review and going live', 'work', 'What every piece of work goes through before a client sees it.', `
+# Before a colleague sees it
+- Test your own work first, also on a phone when it has a screen.
+- Keep a change small enough to read in one go, and say what it does and how you tested it.
+
+# Code review
+- Somebody else reads every change before it goes live. Ask for it in the ERP.
+- A review is answered by the end of the next working day. It comes before starting something new.
+- Comment on the work and never on the person. Say what has to change and what is only a suggestion.
+- Code written with AI is reviewed like any other. You must be able to explain every line you hand in.
+
+# Going live
+- The project manager agrees when. We do not go live at the end of a shift or before a day off, unless the client needs it.
+- Know how to go back before you go live, and watch it afterwards.
+- Work that is not code, such as designs, texts and proposals, is also checked by a second person before a client gets it.
+
+# When something goes wrong
+- Tell the project manager at once. First we help the client, then we look for the cause.
+- After a serious problem, such as a site that was down, lost data or a missed delivery, the team writes down within {{own.review}} working days what happened, why, and what we change.
+- It names causes and not guilty people. Each change gets one owner and a date in the ERP.`),
+
+  policy('ownership', 'Ownership and accountability', 'performance', 'Who answers for what, and what we do when a promise slips.', `
+# One owner
+- Every task, project, client and decision has one owner. Others can help, but one person answers for it.
+- An owner can ask for help, time or a decision. An owner does not stay silent.
+- When you hand something over, it is yours until the other person has accepted it.
+
+# Keeping promises
+- Promise a date only after you have looked at the work.
+- When a date is in danger, say so as soon as you know, with the reason and a new date. A delay told early can be solved. A delay told on the last day cannot.
+- Agreements are written down in the ERP the same day, including what was decided, by whom and why.
+
+# Mistakes
+- Say it, repair it, and help to stop it from happening again. Nobody is punished for an honest mistake that they report.
+- Hiding a mistake, giving false hours or blaming somebody else is misconduct.
+
+# What managers answer for
+- The team knows its goals, its targets and who does what.
+- They talk with each person {{lead.oneToOne}}, about recent work, what comes next and what is in the way.
+- Praise is given at once. Criticism is given early, in private and with an example.
+- A team that misses its goals is first a question to its manager.
+
+# How we look at figures
+- A few figures together, never one alone: for example on time, accepted the first time, and how the client and the team feel about it.
+- Hours, lines of code, and the number of tasks or messages never decide on their own about a rating or a salary.
+- You can see the figures about yourself, and you can say what they do not show.
+
+# When promises keep slipping
+- First a talk about the cause: the plan, the skills, or the effort.
+- After that the steps in the performance policy apply, and for broken rules those in the discipline policy. They are the same for everybody, managers included.`, { confirm: true }),
+
+  policy('growth', 'Career growth and promotion', 'performance', 'What the next step looks like and how you get there.', `
+# Two ways up
+- You can grow as an expert or as a leader of people. Both are worth the same, and you can change from one to the other.
+
+# What grows with each step
+- Starting: you do clear tasks with help, and you ask early.
+- Independent: you finish normal work on your own, on time, and your work is usually accepted the first time.
+- Senior: you solve unclear problems, own a large part of a project, and make the people around you better.
+- Lead: you answer for a whole project, a team or a field, and others can rely on your judgement.
+
+# Career talk
+- Every {{grow.talk}} months you and your manager talk about your future. It is separate from the monthly review.
+- You leave with one or two skills to work on, how you will practise them, and when you look at them again.
+- Keep your skills up to date in the ERP. Your manager confirms the level.
+
+# Promotion
+- You are ready when you have worked at the next level for about {{grow.proof}} months, and can show it with examples.
+- You can ask for it yourself. Your manager writes down the reasons for and against, HR compares them with similar cases, and the Operations Manager decides.
+- When the answer is not yet, you are told in writing what is missing and when we look again.
+- Time in the company, friendship and working late are no reasons for a promotion. A higher offer from elsewhere is none either, so talk to us before you look for one.
+
+# Open positions
+- We tell the team about an open position before or when we advertise it. Everybody can apply.`),
+
+  policy('learning', 'Learning and sharing knowledge', 'performance', 'Time and money to learn, and how we pass on what we know.', `
+# Time to learn
+- You have {{learn.hours}} hours a month to learn in working time. Plan them with your manager, so they do not disappear in a busy week.
+- Learn what helps your work now or in your next step. AI tools, security, cloud and clear English are always fine.
+
+# Courses and certificates
+- The company pays for courses and exams that help your work. The budget is {{learn.budget}}.
+- Ask before you book. Your manager looks at the use, and the normal steps for an expense apply.
+- For an expensive course the company can ask for a written agreement before it starts. It says what you would pay back if you leave early, and that amount gets smaller every month. Without one you pay nothing back.
+
+# New people
+- Everybody who starts out gets an experienced colleague who reviews their work and explains why.
+- Beginners learn to do the work themselves before they let AI do it, and they explain what the AI wrote.
+
+# Passing it on
+- After a course, show the team in a short talk or a note what you can use from it.
+- Write down how something works when you were asked about it twice. Notes belong in the ERP, not in a private chat.
+- Teaching counts in your review, the same as your own work.
+
+# Thank you
+- Thank colleagues in the ERP when they helped you. Managers look at it when they write a review.`),
+
   policy('grievance', 'Raising a concern', 'conduct', 'How to raise a problem at work and what we do about it.', `
 # How to raise it
 - Talk to your manager first, if you can.
