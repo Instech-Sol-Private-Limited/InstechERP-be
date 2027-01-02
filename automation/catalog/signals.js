@@ -73,14 +73,14 @@ async function absent({ owner, day }) {
   if (await isHoliday(owner, day)) return [];
   const [staff, rows, regular, away, asked] = await Promise.all([
     staffOn(owner, day),
-    Attendance.find({ owner, date: day }).select('employee checkIn').lean(),
+    Attendance.find({ owner, date: day }).select('employee checkIn checkOut').lean(),
     // People who never use attendance, or stopped long ago, are not missed.
     Attendance.find({ owner, date: { $gte: addDays(day, -30), $lt: day }, checkIn: { $ne: null } }).distinct('employee').then(has),
     LeaveRequest.find({ owner, status: { $in: ['approved', 'pending'] }, startDate: { $lte: day }, endDate: { $gte: day } }).distinct('employee').then(has),
     askedToCorrect(owner, day),
   ]);
   const onRecord = has(rows.map((r) => r.employee));
-  const came = has(rows.filter((r) => r.checkIn).map((r) => r.employee));
+  const came = has(rows.filter((r) => r.checkIn || r.checkOut).map((r) => r.employee));
   const expected = staff.filter((e) => e.works && regular(e._id) && !away(e._id));
   // Closed, or the device has not sent this day yet: nobody gets blamed for that.
   if (expected.filter((e) => came(e._id)).length * 3 < expected.length) return [];

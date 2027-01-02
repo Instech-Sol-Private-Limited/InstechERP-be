@@ -49,11 +49,6 @@ module.exports = {
       steps: [email('Payment received')],
     },
     {
-      key: 'mail-first-day', group: 'Employees', name: 'Email: before the first day', description: 'Three days before somebody joins, tells them what to expect.',
-      trigger: { key: 'people.joining_date', config: { when: 'before', days: 3, time: '10:00' } },
-      steps: [email('Before the first day')],
-    },
-    {
       key: 'mail-last-day', group: 'Leaving', name: 'Email: before the last day', description: 'Three days before somebody leaves, tells them what is still to do.',
       trigger: { key: 'hr.offboarding.last_day', config: { when: 'before', days: 3, time: '10:00' } },
       steps: [email('Before the last day')],
