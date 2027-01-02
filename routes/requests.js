@@ -1,4 +1,4 @@
-// Where HR and Accounts ask employees for something, and answer what employees ask them.
+// Where HR, Accounts and Operations ask employees for something, and answer what employees ask them.
 const express = require('express');
 const DeskRequest = require('../models/DeskRequest');
 const Employee = require('../models/Employee');
@@ -8,21 +8,22 @@ const { isDateKey, todayKey } = require('../utils/calendar');
 const { DESK_NAME, OPEN, deskEvent, moveOn, readMessage, tellEmployees } = require('../utils/desk');
 const { categoryOf } = require('../utils/documents/files');
 const { fail, route, runsHr, same } = require('../utils/hr/access');
+const { runsOperations } = require('../utils/operations/access');
 
 const router = express.Router();
 router.use(protect);
 
-const RUNS = { hr: runsHr, accounts: runsAccounts };
+const RUNS = { hr: runsHr, accounts: runsAccounts, operations: runsOperations };
 const PORTAL = '/portal?tab=requests';
 
 // For the numbers in the menu.
 router.get('/count', route(async (req) => {
   const count = (filter) => DeskRequest.countDocuments({ owner: req.companyOwnerId, ...filter });
-  const [mine, hr, accounts] = await Promise.all([
+  const [mine, hr, accounts, operations] = await Promise.all([
     req.user.employee ? count({ employee: req.user.employee, status: 'with_employee' }) : 0,
-    ...['hr', 'accounts'].map((desk) => (RUNS[desk](req.user) ? count({ desk, status: 'with_staff', ...(req.user.role !== 'superadmin' && req.user.employee && { employee: { $ne: req.user.employee } }) }) : 0)),
+    ...DeskRequest.DESKS.map((desk) => (RUNS[desk](req.user) ? count({ desk, status: 'with_staff', ...(req.user.role !== 'superadmin' && req.user.employee && { employee: { $ne: req.user.employee } }) }) : 0)),
   ]);
-  return { mine, hr, accounts };
+  return { mine, hr, accounts, operations };
 }));
 
 const desk = express.Router({ mergeParams: true });
@@ -33,7 +34,7 @@ desk.get('/', route(async (req) => {
   const filter = { owner: req.companyOwnerId, desk: req.params.desk };
   const load = (extra, sort, limit) => DeskRequest.find({ ...filter, ...extra }).populate('employee', 'employeeName designation').populate('messages.by createdBy', 'name').sort(sort).limit(limit).lean();
   const [open, closed, people] = await Promise.all([
-    load({ status: { $in: OPEN } }, 'createdAt', 1000),
+    load({ status: { $in: OPEN } }, '-urgent createdAt', 1000),
     load({ status: { $nin: OPEN } }, '-closedAt', 100),
     Employee.find({ owner: req.companyOwnerId, status: 'active' }).select('employeeName department').sort('employeeName').lean(),
   ]);

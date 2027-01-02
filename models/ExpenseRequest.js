@@ -19,6 +19,19 @@ const expenseRequestSchema = new mongoose.Schema(
     receiptLink: { type: String, trim: true, maxlength: 500, default: '', match: [/^(https?:\/\/\S+)?$/i, 'The receipt link must start with http:// or https://'] },
     note: { type: String, trim: true, maxlength: 500, default: '' },
     expense: { type: mongoose.Schema.Types.ObjectId, ref: 'Expense', default: null },
+    // null = they buy it themselves. Otherwise Operations does, once it is approved (utils/operations/buying.js).
+    buy: {
+      type: new mongoose.Schema({
+        state: { type: String, enum: ['open', 'ordered', 'arrived', 'dropped'], default: 'open' },
+        from: { type: String, trim: true, maxlength: 120, default: '' },
+        orderedOn: { type: String, default: null },
+        expectedOn: { type: String, default: null },
+        arrivedOn: { type: String, default: null },
+        note: { type: String, trim: true, maxlength: 300, default: '' },
+        by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      }, { _id: false }),
+      default: null,
+    },
     ...approvalFields,
   },
   { timestamps: true }

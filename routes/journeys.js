@@ -16,6 +16,8 @@ const { openLogin } = require('../utils/hr/logins');
 const { addDays, isDateKey, todayKey } = require('../utils/calendar');
 const { emitEvent } = require('../utils/events');
 const { employeeEvent } = require('../utils/recordEvents');
+const { equipmentOf, giveOut, takeBack } = require('../utils/operations/equipment');
+const { accessOf } = require('../utils/operations/subscriptions');
 const { hasFullAccess } = require('../utils/roles');
 
 const router = express.Router();
@@ -97,8 +99,10 @@ router.get('/', route(async (req) => {
   const journeys = await withPerson(Journey.find({ owner: req.companyOwnerId, kind })).sort('-date').limit(300).lean();
   const assets = await EmployeeAsset.find({ owner: req.companyOwnerId, employee: { $in: journeys.map((j) => j.employee?._id).filter(Boolean) } }).sort('givenOn').lean();
   const settlements = kind === 'offboarding' ? await Settlement.find({ owner: req.companyOwnerId, journey: { $in: journeys.map((j) => j._id) } }).select('journey status net paidOn').lean() : [];
+  const access = kind === 'offboarding' ? await accessOf(req.companyOwnerId, journeys.map((j) => j.employee?._id).filter(Boolean)) : () => [];
   return journeys.filter((j) => j.employee).map((j) => ({
     ...j,
+    access: access(j.employee._id),
     settlement: settlements.find((s) => String(s.journey) === String(j._id)) || null,
     assets: assets.filter((a) => String(a.employee) === String(j.employee._id)),
     steps: j.steps.map((s) => ({ ...s, canTick: canTick(req.user, s, j.employee) })),
@@ -254,9 +258,12 @@ router.put('/probation/:employee', route(async (req) => {
 // ── Company property ────────────────────────────────────────────────────────
 router.get('/assets', route(async (req) => EmployeeAsset.find({ owner: req.companyOwnerId }).populate('employee', 'employeeName department status').sort('-givenOn').lean()));
 
+// What is free to hand out.
+router.get('/spare', route(async (req) => (await equipmentOf(req.companyOwnerId)).filter((e) => e.state === 'spare').map(({ _id, name, tag }) => ({ _id, name, tag }))));
+
 router.post('/assets', route(async (req) => {
-  if (!(await Employee.exists({ _id: req.body.employee, owner: req.companyOwnerId }))) throw fail(404, 'Employee not found.');
-  return EmployeeAsset.create({ givenOn: todayKey(), ...pick(req.body, ['employee', 'name', 'tag', 'givenOn', 'note']), owner: req.companyOwnerId });
+  const { employee, equipment, name, tag, givenOn, note } = req.body;
+  return giveOut(req.companyOwnerId, { employee, equipment, name, tag, givenOn, note });
 }, 201));
 
 const findAsset = async (req) => {
@@ -268,10 +275,9 @@ const findAsset = async (req) => {
 router.patch('/assets/:id', route(async (req) => {
   const asset = await findAsset(req);
   asset.set(pick(req.body, ['name', 'tag', 'givenOn', 'note']));
-  if (req.body.returned !== undefined) asset.returnedOn = req.body.returned ? todayKey() : null;
-  await asset.save();
-  const journey = asset.returnedOn && (await Journey.findOne({ employee: asset.employee, kind: 'offboarding', status: 'active' }));
-  if (journey) await closeIfDone(journey, req.user);
+  if (req.body.returned === false) asset.returnedOn = null;
+  if (req.body.returned && !asset.returnedOn) await takeBack(asset, req.user);
+  else await asset.save().catch((err) => { throw err.code === 11000 ? fail(409, 'Somebody else has it now.') : err; });
   return null;
 }));
 

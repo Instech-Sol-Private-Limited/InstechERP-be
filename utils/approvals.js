@@ -19,6 +19,7 @@ const { applyCorrection, undoCorrection } = require('./corrections');
 const { place, readAmount } = require('./accounts/adjustments');
 const { requestEvent, waitingEvent } = require('./recordEvents');
 const { tellEmployees } = require('./notify');
+const { approvedToBuy } = require('./operations/buying');
 
 const MODELS = { leave: LeaveRequest, expense: ExpenseRequest, attendance: AttendanceCorrection, payroll: PayrollRequest };
 const same = (a, b) => !!a && !!b && String(a._id || a) === String(b._id || b);
@@ -220,6 +221,7 @@ async function decide({ kind, id, owner, user, decision, comment = '', answer })
   if (updated.status === 'pending') waitingEvent(kind, updated, about);
   else {
     requestEvent(kind, updated.status, updated, about);
+    if (kind === 'expense' && updated.status === 'approved') approvedToBuy(updated);
     tellResult(kind, updated, updated.status, comment.trim());
   }
   return updated;

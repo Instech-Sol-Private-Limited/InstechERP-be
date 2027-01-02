@@ -46,6 +46,10 @@ const GROUPS = [
     ['grow-given', 'HR and managers', 'The employee'], ['grow-soon', 'The calendar', 'The employee'], ['grow-late', 'The ERP', 'Employee and manager'], ['grow-certificate', 'The calendar', 'Employee, manager and HR'],
     ['grow-survey', 'HR', 'Everybody who is asked'], ['grow-survey-last', 'The calendar', 'Who has not answered'], ['grow-survey-closed', 'The ERP', 'HR'],
   ]],
+  ['Operations', 'Buying, equipment, subscriptions and help for everybody', [
+    ['ops-help', 'The ERP', 'Operations'], ['ops-buy', 'The ERP', 'Operations'], ['ops-late', 'The ERP', 'Operations'], ['ops-renew', 'The calendar', 'Operations and whoever looks after it'],
+    ['ops-access', 'The ERP', 'Operations'], ['ops-warranty', 'The calendar', 'Operations'], ['ops-service', 'The calendar', 'Operations'],
+  ]],
 ];
 const FLOWS = GROUPS.flatMap(([group, , rows]) => rows.map(([key, from, to]) => ({ key, group, from, to, template: catalog.templates.find((t) => t.key === key) })));
 const lost = FLOWS.find((f) => !f.template);

@@ -19,6 +19,7 @@ const CLEAR = {
   'Projects and development': ['Project', 'ProjectPlan', 'ProjectTask', 'ProjectAssignment', 'ProjectNote', 'ProjectUpdate', 'PaymentStage', 'ChangeRequest', 'TimeLog', 'Sprint', 'CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechNote', 'TechSheet', 'DailyUpdate', 'DeveloperSkill', 'SupportTicket'],
   'Leads and sales': ['Lead', 'Proposal', 'BdInvoice', 'BdMoney', 'IncentivePayout'],
   Accounts: ['Payment', 'Invoice', 'Expense', 'ExpenseRequest', 'Vendor', 'Payroll', 'PayrollRun', 'PayrollRequest', 'PayAdjustment', 'Settlement', 'StaffLoan', 'CompanyLoan', 'CompanyAsset', 'MoneyAccount', 'MoneyTransfer', 'BankStatement', 'BankLine', 'MonthClose', 'TaxDeposit', 'Repeat'],
+  Operations: ['Equipment', 'Subscription'],
   'Documents and uploaded files': ['OfficeDocument', 'DocumentVersion'],
   'Company pages': ['CompanyGoal', 'CompanySnapshot', 'Decision', 'Meeting'],
   'Messages, AI history and points': ['Notification', 'Task', 'AutomationRun', 'MailLog', 'AiAnalysis', 'AiLesson', 'AiUse', 'DataRequest', 'Avatar', 'AvatarMonth', 'Recognition', 'Picture'],

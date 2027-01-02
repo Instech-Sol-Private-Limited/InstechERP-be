@@ -61,11 +61,12 @@ router.get('/given/:id/file', download(async (req) => {
   return { key: version.key, name: version.file.name };
 }));
 
-// One file for HR or Accounts. A new CNIC takes the place of the old one, which stays in the history.
+// One file for HR, Accounts or Operations. A new CNIC takes the place of the old one, which stays in the history.
 router.post('/', route(async (req) => {
   const request = req.body.request ? await DeskRequest.findOne({ _id: req.body.request, owner: req.companyOwnerId, employee: req.me._id }).select('desk').lean() : null;
   if (req.body.request && !request) throw fail(404, 'This request is not there any more.');
-  const desk = request?.desk || (req.body.desk === 'accounts' ? 'accounts' : 'hr');
+  const wanted = request?.desk || req.body.desk;
+  const desk = { accounts: 'accounts', operations: 'general' }[wanted] || 'hr'; // the area of the document
   const category = readCategory('employee', req.body.category);
   const { data, meta } = readUpload(req.body.file);
   const label = categoryOf('employee', category)[1];

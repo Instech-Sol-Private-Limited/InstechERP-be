@@ -28,14 +28,14 @@ const managesPaper = (user) => runsHr(user) || isAdmin(user);
 
 const paySafe = (user) => (canSeeSalaries(user) ? {} : { pay: { $ne: true } });
 const templatesFor = (req) => ({ owner: req.companyOwnerId, area: { $in: areasOf(USES, req.user) }, ...paySafe(req.user) });
-// What an employee hands in goes to HR or Accounts, also when the employee works in an office role themselves.
+// What an employee hands in goes to HR, Accounts or Operations (area general), also when the employee works in an office role themselves.
 async function documentsFor(req) {
   const projects = followsProjects(req.user) ? await Project.find(await projectFilter(req)).distinct('_id') : [];
   return {
     owner: req.companyOwnerId,
     ...paySafe(req.user),
     $and: [
-      { $or: [{ createdBy: req.user._id, fromEmployee: { $ne: true } }, { area: { $in: areasOf(SEES, req.user) } }, { onProject: true, record: { $in: projects } }] },
+      { $or: [{ createdBy: req.user._id, fromEmployee: { $ne: true } }, { area: { $in: areasOf(SEES, req.user) } }, ...(isAdmin(req.user) ? [{ area: 'general', fromEmployee: true }] : []), { onProject: true, record: { $in: projects } }] },
       ...(seesPrices(req.user) ? [] : [{ $or: [{ prices: { $ne: true } }, { createdBy: req.user._id }] }]),
     ],
   };

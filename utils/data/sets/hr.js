@@ -192,8 +192,8 @@ module.exports = [
     },
   },
   {
-    key: 'employee-requests', label: 'Employee requests', group: GROUP, model: DeskRequest, days: 'createdAt', see: is('hr', 'accountant'), why: 'Requests are made and answered in the ERP.',
-    scope: async (req) => ({ ...own(req), ...(!full(req.user) && { desk: req.user.role === 'hr' ? 'hr' : 'accounts' }) }),
-    columns: [col('desk', 'Sent to'), col('employee', 'Employee'), col('askedBy', 'Asked by'), col('topic', 'About'), col('title', 'Title'), col('status', 'Status'), col('dueDate', 'Due', 'day'), parts('messages', 'Messages', ['side', 'text', 'at']), col('createdAt', 'Asked on', 'time')],
+    key: 'employee-requests', label: 'Employee requests', group: GROUP, model: DeskRequest, days: 'createdAt', see: is('hr', 'accountant', 'admin'), why: 'Requests are made and answered in the ERP.',
+    scope: async (req) => ({ ...own(req), ...(!full(req.user) && { desk: { hr: 'hr', admin: 'operations' }[req.user.role] || 'accounts' }) }),
+    columns: [col('desk', 'Sent to'), col('employee', 'Employee'), col('askedBy', 'Asked by'), col('topic', 'About'), col('title', 'Title'), col('urgent', 'Urgent'), col('status', 'Status'), col('dueDate', 'Due', 'day'), parts('messages', 'Messages', ['side', 'text', 'at']), col('createdAt', 'Asked on', 'time')],
   },
 ];
