@@ -21,6 +21,9 @@ const versionSchema = new mongoose.Schema(
     version: { type: Number, required: true },
     publishedAt: { type: Date, required: true },
     publishedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    // The text as it was written, with its {{rules}}, and what they said on that day (utils/hr/policyFacts.js).
+    source: { type: new mongoose.Schema({ title: String, summary: String, body: String }, { _id: false }), default: undefined },
+    facts: { type: [{ _id: false, key: String, label: String, value: String }], default: undefined },
   },
   { _id: false },
 );

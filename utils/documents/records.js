@@ -15,7 +15,9 @@ const { mine, worksInBd } = require('../bd/access');
 const { todayKey } = require('../calendar');
 const { KINDS: MAIL, companyFor, day, employeeFilter, firstName, money, seesAll, words } = require('../mail/records');
 const { followsProjects, projectFilter, seesPrices } = require('../projects/access');
+const { factsFor, settled, shiftText } = require('../hr/policyFacts');
 const { canSeeSalaries } = require('../salaryAccess');
+const { shiftFor } = require('../shifts');
 const { table } = require('./content');
 
 const isAdmin = (user) => user.role === 'admin';
@@ -42,7 +44,7 @@ const KINDS = {
     fields: [
       ['name', 'Full name'], ['firstName', 'First name'], ['designation', 'Designation'], ['department', 'Department'], ['manager', 'Manager'], ['type', 'Kind of employment'],
       ['joined', 'Joining date'], ['lastDay', 'Last working day'], ['service', 'Length of service'], ['probationEnds', 'End of probation'], ['confirmed', 'Confirmed on'],
-      ['workLocation', 'Work location'], ['cnic', 'CNIC'], ['address', 'Home address', { can: (u) => runsHr(u) || isAdmin(u) }],
+      ['hours', 'Working days and hours'], ['workLocation', 'Work location'], ['cnic', 'CNIC'], ['address', 'Home address', { can: (u) => runsHr(u) || isAdmin(u) }],
       ['salary', 'Monthly salary', { pay: true }], ['yearlySalary', 'Yearly salary', { pay: true }], ['equipment', 'Table of their equipment', { block: true }],
     ],
     // People who left are here too: they are the ones who need an experience letter.
@@ -52,14 +54,14 @@ const KINDS = {
     async load(req, id) {
       const e = await Employee.findOne({ _id: id, ...employeeFilter(req) }).populate('manager', 'name').lean();
       if (!e) return null;
-      const assets = await EmployeeAsset.find({ owner: req.companyOwnerId, employee: e._id, returnedOn: null }).sort('givenOn').lean();
+      const [assets, shift] = await Promise.all([EmployeeAsset.find({ owner: req.companyOwnerId, employee: e._id, returnedOn: null }).sort('givenOn').lean(), shiftFor(e)]);
       const rows = assets.length ? assets.map((a) => [a.name, a.tag || '-', day(a.givenOn), a.note || 'Good']) : [['[item]', '[serial number]', '[date]', '[condition]'], ['[item]', '[serial number]', '[date]', '[condition]']];
       return {
         name: e.employeeName,
         values: {
           name: e.employeeName, firstName: firstName(e.employeeName), designation: e.designation, department: e.department, manager: e.manager?.name || e.supervisor, type: TYPES[e.employmentType],
           joined: day(e.dateOfJoining), lastDay: day(e.lastWorkingDay), service: serviceLength(e.dateOfJoining, e.lastWorkingDay), probationEnds: day(e.probationEndsOn), confirmed: day(e.confirmedOn),
-          workLocation: e.workLocation, cnic: e.cnic, address: e.address, salary: rupees(e.basicSalary), yearlySalary: rupees(e.basicSalary * 12),
+          hours: shift && shiftText(shift), workLocation: e.workLocation, cnic: e.cnic, address: e.address, salary: rupees(e.basicSalary), yearlySalary: rupees(e.basicSalary * 12),
         },
         blocks: { equipment: table([['Item', 'Serial number or label', 'Given on', 'Condition'], ...rows], { widths: [200, 180, 140, 120] }) },
       };
@@ -166,7 +168,16 @@ const KINDS = {
 const COMMON = [
   ['document.number', 'Number of this document'], ['today', "Today's date"], ['me.name', 'Your name'], ['me.designation', 'Your designation'],
   ['company.name', 'Company name'], ['company.address', 'Company address'], ['company.phone', 'Company phone'], ['company.email', 'Company email'], ['company.taxNumber', 'Company tax number'],
+  ...Object.entries({
+    hours: 'Working days and hours', break: 'Break', annualLeave: 'Annual leave, days', casualLeave: 'Casual leave, days', sickLeave: 'Sick leave, days', payday: 'Payday',
+    probation: 'Probation, months', probationNotice: 'Notice during probation, days', notice: 'Notice, days', settlement: 'What the final settlement covers', hrEmail: 'Email of HR',
+  }).map(([key, label]) => [`rules.${key}`, `Company rule: ${label}`]),
 ];
+// Where each of these rules comes from (utils/hr/policyFacts.js). A suggestion nobody has confirmed stays out of contracts.
+const RULES = {
+  hours: 'work.shifts', break: 'work.break', annualLeave: 'leave.annual', casualLeave: 'leave.casual', sickLeave: 'leave.sick', payday: 'pay.day',
+  probation: 'join.probation', probationNotice: 'join.notice', notice: 'exit.notice', settlement: 'exit.covers', hrEmail: 'contact.hr',
+};
 
 const mayUse = (user, about) => about === 'none' || (Object.hasOwn(KINDS, about) && KINDS[about].allowed(user));
 const kindsFor = (user) => Object.keys(KINDS).filter((k) => KINDS[k].allowed(user));
@@ -188,8 +199,10 @@ async function valuesFor(req, about, id, number) {
   if (!mayUse(req.user, about)) throw fail(403, 'You cannot open these records.');
   const record = about === 'none' ? { name: '', values: {} } : /^[a-f\d]{24}$/i.test(String(id)) ? await KINDS[about].load(req, id) : null;
   if (!record) throw fail(404, 'This record was not found, or it is not yours.');
-  const company = await companyFor(req.companyOwnerId);
+  const [company, facts] = await Promise.all([companyFor(req.companyOwnerId), factsFor(req.companyOwnerId)]);
+  const known = settled(facts);
   const all = {
+    ...Object.fromEntries(Object.entries(RULES).map(([key, fact]) => [`rules.${key}`, known[fact]?.replaceAll('\n- ', '\n')])),
     'document.number': number, today: day(todayKey()), 'me.name': req.user.name, 'me.designation': req.user.designation || (req.user.role === 'hr' ? 'HR' : words(req.user.role)),
     'company.name': company.name, 'company.address': company.address, 'company.phone': company.phone, 'company.email': company.email, 'company.taxNumber': company.taxNumber,
     ...Object.fromEntries(Object.entries(record.values).map(([k, v]) => [`${about}.${k}`, v])),
