@@ -8,15 +8,18 @@ const PLACES = ['', '1-5', '5-10', '10-15', '15-20', '20-50', '50+'];
 const EXTRAS = ['portfolio', 'prototype', 'video', 'audit'];
 const CLOSED = ['job_cancelled', 'hired_other', 'no_answer', 'withdrawn'];
 
-// One line of the daily log: a proposal somebody sent. When the client answers, it becomes a lead.
+// One line of the daily log: a proposal somebody sent on Upwork, or an offer on Fiverr. When the client answers, it becomes a lead.
 const proposalSchema = new mongoose.Schema(
   {
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     byName: text(60), // imported from the old sheet, for somebody without a login
     sentOn: { ...day, required: [true, 'Choose the day it was sent'] },
+    team: { type: String, enum: ['upwork', 'fiverr'], default: 'upwork' },
     profile: { ...text(60), required: [true, 'Choose the profile'] },
     title: { ...text(300), required: [true, 'Write the job title'] },
+    gig: text(60), // Fiverr only
+    offer: text(120), // Fiverr only: what was offered
     link: text(500),
     country: text(80),
     clientHistory: text(500),

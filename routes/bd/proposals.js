@@ -3,15 +3,16 @@ const express = require('express');
 const Lead = require('../../models/Lead');
 const Proposal = require('../../models/Proposal');
 const { protect } = require('../../middleware/auth');
-const { bdOnly, bdPeople, fail, mine, pick, readDay, readPerson, route, runsBd, same, settingsFor } = require('../../utils/bd/access');
+const { bdOnly, fail, mine, peopleIn, pick, readDay, readPerson, route, runsBd, same, settingsFor } = require('../../utils/bd/access');
 const { leadEvent } = require('../../utils/bd/leads');
+const { OF_UPWORK, TEAMS, inTeam, teamOf } = require('../../utils/bd/teams');
 const { addDays, addMonths, isMonthKey, todayKey } = require('../../utils/calendar');
 const { readLink } = require('../../utils/links');
 
 const router = express.Router();
 router.use(protect, bdOnly);
 
-const FIELDS = ['profile', 'title', 'link', 'country', 'clientHistory', 'strategy', 'place', 'extras', 'connects', 'boost', 'refunded', 'interviewing', 'invites', 'activity', 'closedWhy'];
+const FIELDS = ['profile', 'title', 'link', 'country', 'clientHistory', 'strategy', 'place', 'extras', 'connects', 'boost', 'refunded', 'interviewing', 'invites', 'activity', 'closedWhy', 'gig', 'offer'];
 
 // Upwork adds "?success" to the same address.
 const sameJob = (link) => link.split('?')[0].replace(/\/$/, '');
@@ -46,14 +47,16 @@ router.get('/', route(async (req) => {
   const settings = await settingsFor(req.companyOwnerId);
   const manages = runsBd(req.user);
   const [rows, people] = await Promise.all([
-    Proposal.find({ ...mine(req, 'by'), sentOn: { $gte: from, $lte: to } }).populate('by', 'name').populate('lead', 'clientName status met value currency').sort('-sentOn -createdAt').lean(),
-    manages ? bdPeople(req.companyOwnerId) : [],
+    Proposal.find({ ...mine(req, 'by'), team: OF_UPWORK, sentOn: { $gte: from, $lte: to } }).populate('by', 'name').populate('lead', 'clientName status met value currency').sort('-sentOn -createdAt').lean(),
+    manages ? peopleIn(req.companyOwnerId, 'upwork') : [],
   ]);
   return { today: todayKey(), month, manages, people, profiles: settings.profiles, niches: settings.niches, proposals: rows.map((p) => ({ ...p, mine: same(p.by, req.user) })) };
 }));
 
 router.post('/', route(async (req) => {
-  const proposal = await read(req, new Proposal({ owner: req.companyOwnerId, by: await readPerson(req, req.body.by), sentOn: todayKey() }));
+  const team = req.body.team === 'fiverr' ? 'fiverr' : 'upwork';
+  if (!inTeam(req.user, team)) throw fail(403, `You are not in the ${TEAMS[team]} team. The BD Manager can add you.`);
+  const proposal = await read(req, new Proposal({ owner: req.companyOwnerId, team, by: await readPerson(req, req.body.by), sentOn: todayKey() }));
   await proposal.save();
   return { _id: proposal._id };
 }, 201));
@@ -82,6 +85,7 @@ router.post('/:id/answered', route(async (req) => {
   if (repliedOn < proposal.sentOn) throw fail(400, 'The answer cannot be older than the proposal.');
   const lead = new Lead({
     ...pick(req.body, ['clientName', 'niche', 'clientBudget', 'offer']),
+    team: teamOf(proposal), gig: proposal.gig,
     owner: req.companyOwnerId, bd: proposal.by, bdName: proposal.byName, proposal: proposal._id, source: 'proposal',
     country: proposal.country, profile: proposal.profile, title: proposal.title, link: proposal.link,
     proposalSentOn: proposal.sentOn, repliedOn, lastContactOn: repliedOn, followUpOn: addDays(todayKey(), settings.followUpDays), status: 'engaging',

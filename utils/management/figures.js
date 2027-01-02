@@ -12,6 +12,7 @@ const Project = require('../../models/Project');
 const ProjectPlan = require('../../models/ProjectPlan');
 const ProjectTask = require('../../models/ProjectTask');
 const Proposal = require('../../models/Proposal');
+const { measureTouches, touchesIn } = require('../bd/outreach');
 const { withPayments } = require('../accounts/invoices');
 const { addDays, todayKey } = require('../calendar');
 const { stagesOf } = require('../bd/stages');
@@ -42,16 +43,18 @@ async function projectFigures(req, { today, from }) {
 
 async function bdFigures(req, { owner, today, from }) {
   const projects = await Project.find({ user: { $in: await companyMembers(owner) }, status: { $ne: 'cancelled' } }).distinct('_id');
-  const [sent, answered, won, waiting, follow, stages] = await Promise.all([
+  const [sent, answered, won, waiting, follow, stages, touches] = await Promise.all([
     Proposal.countDocuments({ owner, sentOn: { $gte: from } }),
     BdLead.countDocuments({ owner, repliedOn: { $gte: from } }),
     BdLead.countDocuments({ owner, status: 'won', closedOn: { $gte: from } }),
     BdLead.countDocuments({ owner, status: 'won', project: null }),
     BdLead.countDocuments({ owner, status: { $in: BdLead.OPEN }, followUpOn: { $ne: null, $lt: today } }),
     stagesOf(owner, projects),
+    touchesIn(owner, from, today),
   ]);
   return [
     row('Proposals sent in 7 days', sent),
+    row('People contacted by outreach in 7 days', measureTouches(touches).reached),
     row('Clients who answered in 7 days', answered),
     row('Clients won in 7 days', won),
     row('Won, not handed over yet', waiting, true),

@@ -1,10 +1,12 @@
 // What somebody in BD has to do today, most urgent first.
 const BdMoney = require('../../models/BdMoney');
 const Lead = require('../../models/Lead');
+const Prospect = require('../../models/Prospect');
 const Project = require('../../models/Project');
 const ProjectPlan = require('../../models/ProjectPlan');
 const { addDays, todayKey } = require('../calendar');
 const { runsBd, worksInBd, mine, projectsFor } = require('./access');
+const { inTeam } = require('./teams');
 const { linkTo, stagesOf } = require('./stages');
 const { weeksToAdd } = require('./hours');
 const { planOf } = require('../support/tickets');
@@ -27,11 +29,12 @@ async function todoFor(req) {
   if (!worksInBd(req.user)) return { items: [], stages: [] };
   const today = todayKey();
   const manages = runsBd(req.user);
-  const [{ stages, weeks, asked, ending }, leads, notes, purchases] = await Promise.all([
+  const [{ stages, weeks, asked, ending }, leads, notes, purchases, toTry] = await Promise.all([
     openStages(req),
     Lead.find({ ...mine(req, 'bd'), $or: [{ status: { $in: Lead.OPEN }, followUpOn: { $ne: null, $lte: today } }, { status: 'won', project: null }] }).select('clientName bd bdName status followUpOn closedOn draftOn').populate('bd', 'name').sort('followUpOn').lean(),
     notesToDo(req),
     BdMoney.find({ owner: req.companyOwnerId, by: req.user._id, status: 'question' }).select('profile question').lean(),
+    inTeam(req.user, 'outreach') ? Prospect.find({ ...mine(req, 'by'), status: 'open', nextOn: { $ne: null, $lte: today } }).select('nextOn').sort('nextOn').lean() : [],
   ]);
   const who = (lead) => (manages ? lead.bd?.name || lead.bdName : '');
   const items = [
@@ -44,6 +47,8 @@ async function todoFor(req) {
     ...leads.filter((l) => l.status === 'won').map((l) => ({ title: `Hand over ${l.clientName} to the project manager`, detail: [l.draftOn ? 'Started, not sent yet. Won' : 'Won', who(l)].filter(Boolean).join(' by '), day: l.closedOn, href: `/dashboard/projects/new?lead=${l._id}`, late: l.closedOn <= addDays(today, -2) })),
     ...ending.map((e) => ({ title: `Offer ${e.kind === 'paid' ? 'to renew' : 'a paid plan for'} the support: ${e.project.name}`, detail: `The ${e.kind} support ends on`, day: e.until, href: '/delivery?tab=support&view=plans', late: false })),
     ...leads.filter((l) => l.status !== 'won').map((l) => ({ title: `Follow up with ${l.clientName}`, detail: who(l) || 'Planned for', day: l.followUpOn, href: `/bd?tab=leads&open=${l._id}`, late: l.followUpOn < today })),
+    // One line for all of them: there can be a hundred on a day.
+    ...(toTry.length ? [{ title: `Try ${toTry.length} ${toTry.length === 1 ? 'person' : 'people'} again`, detail: 'Outreach. The first was planned for', day: toTry[0].nextOn, href: '/bd?tab=outreach', late: toTry[0].nextOn < today }] : []),
   ];
   return { items, stages };
 }

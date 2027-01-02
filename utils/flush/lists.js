@@ -17,7 +17,7 @@ const CLEAR = {
   'News, training and surveys': ['News', 'NewsRead', 'Training', 'Survey', 'SurveyTurnout', 'SurveyTally'],
   'Attendance and leave': ['Attendance', 'AttendanceCorrection', 'Punch', 'LeaveRequest'],
   'Projects and development': ['Project', 'ProjectPlan', 'ProjectTask', 'ProjectAssignment', 'ProjectNote', 'ProjectUpdate', 'PaymentStage', 'ChangeRequest', 'TimeLog', 'Sprint', 'CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechNote', 'TechSheet', 'DailyUpdate', 'DeveloperSkill', 'SupportTicket'],
-  'Leads and sales': ['Lead', 'Proposal', 'BdInvoice', 'BdMoney', 'IncentivePayout'],
+  'Leads and sales': ['Lead', 'Proposal', 'Prospect', 'BdInvoice', 'BdMoney', 'IncentivePayout'],
   Accounts: ['Payment', 'Invoice', 'Expense', 'ExpenseRequest', 'Vendor', 'Payroll', 'PayrollRun', 'PayrollRequest', 'PayAdjustment', 'Settlement', 'StaffLoan', 'CompanyLoan', 'CompanyAsset', 'MoneyAccount', 'MoneyTransfer', 'BankStatement', 'BankLine', 'MonthClose', 'TaxDeposit', 'Repeat'],
   Operations: ['Equipment', 'Subscription'],
   'Documents and uploaded files': ['OfficeDocument', 'DocumentVersion'],

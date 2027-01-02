@@ -4,6 +4,7 @@ const Project = require('../../models/Project');
 const { emitEvent } = require('../events');
 const { todayKey } = require('../calendar');
 const { companyMembers, fail } = require('./access');
+const { TEAMS, teamOf } = require('./teams');
 
 const FEES = { upwork: 10, fiverr: 20 };
 const cents = (n) => Math.round(Number(n) * 100) / 100;
@@ -12,7 +13,7 @@ const nameKey = (name) => String(name || '').trim().replace(/\s+/g, ' ').toLower
 const leadEvent = (what, lead, user) => emitEvent(`bd.lead.${what}`, {
   owner: lead.owner, actor: user?._id,
   record: { kind: 'lead', id: lead._id, label: lead.clientName, link: `/bd?tab=leads&open=${lead._id}` },
-  data: { niche: lead.niche, country: lead.country, profile: lead.profile },
+  data: { niche: lead.niche, country: lead.country, profile: lead.profile, team: TEAMS[teamOf(lead)] },
   people: { bd: lead.bd },
 });
 

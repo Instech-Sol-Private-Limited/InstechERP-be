@@ -8,9 +8,9 @@ const KINDS = {
   Kpi: 'KPI', LeaveRequest: 'Leave request', MailLog: 'Sent email', MailTemplate: 'Email template', ManagerReport: 'Manager report', MeetingSetting: 'Meeting hours', BankLine: 'Row of a bank statement', BankStatement: 'Bank statement', MoneyAccount: 'Bank or cash account', MoneyTransfer: 'Money transfer', MonthClose: 'Month-end',
   NewsRead: 'News read', OfficeDocument: 'Document', PayAdjustment: 'Pay correction', PaymentStage: 'Payment stage', Payroll: 'Salary', PayrollRequest: 'Salary question', PayrollRun: 'Salary sheet', PerformanceReview: 'Performance review', PolicyAcknowledgement: 'Policy confirmation', PolicySetting: 'Company rules',
   ProjectAssignment: 'Project assignment', ProjectNote: 'Project note', ProjectPlan: 'Project plan', ProjectTask: 'Project task', ProjectUpdate: 'Client update', Punch: 'Device scan', Recognition: 'Thanks or learning', Repeat: 'Repeating bill or invoice', SecuritySetting: 'Security settings', Settlement: 'Final settlement',
-  StaffLoan: 'Staff loan', Subscription: 'Subscription', SupportTicket: 'Client ticket', Survey: 'Staff survey', Task: 'To-do', TaxDate: 'Tax date', TaxDeposit: 'Tax deposit', TechNote: 'Technical note', TechSheet: 'Technical details', TestCase: 'Test', TestRun: 'Test run', TimeLog: 'Time log', User: 'Login', Vendor: 'Supplier', WelcomeSetting: 'Email and Slack settings',
+  StaffLoan: 'Staff loan', Subscription: 'Subscription', SupportTicket: 'Client ticket', Survey: 'Staff survey',   Prospect: 'Outreach contact', StaffLoan: 'Staff loan', Task: 'To-do', TaxDate: 'Tax date', TaxDeposit: 'Tax deposit', TechNote: 'Technical note', TechSheet: 'Technical details', TestCase: 'Test', TestRun: 'Test run', TimeLog: 'Time log', User: 'Login', Vendor: 'Supplier', WelcomeSetting: 'Email and Slack settings',
 };
-const FIELDS = { employeeName: 'Name', cnic: 'CNIC', bd: 'BD', notes: 'Notes', twoStepOn: 'Two-step sign-in', twoStep: 'Two-step sign-in', designationRef: 'Designation record', basicSalary: 'Basic salary' };
+const FIELDS = { employeeName: 'Name', cnic: 'CNIC', bd: 'BD', bdTeams: 'BD teams', notes: 'Notes', twoStepOn: 'Two-step sign-in', twoStep: 'Two-step sign-in', designationRef: 'Designation record', basicSalary: 'Basic salary' };
 
 // projectManagers → Project managers
 const words = (key) => {
