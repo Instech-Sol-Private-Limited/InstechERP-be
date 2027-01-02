@@ -8,6 +8,8 @@ const { hrWaitingFor } = require('../utils/hr/waiting');
 const { developmentWaitingFor } = require('../utils/development/waiting');
 const { dataWaitingFor } = require('../utils/data/requests');
 const { projectsWaitingFor } = require('../utils/projects/waiting');
+const { checkRequest } = require('../utils/ai/suggest');
+const { fail, route } = require('../utils/hr/access');
 const { STAGE_ROLE } = require('../utils/approvalStages');
 const { waitingCount } = require('../utils/day');
 const { withBalance } = require('../utils/leave');
@@ -61,6 +63,15 @@ router.get('/count', async (req, res, next) => {
     res.json({ success: true, data: { waiting: await waitingCount(req.user, req.companyOwnerId) } });
   } catch (err) { next(err); }
 });
+
+// The AI compares a request with the company policies, for whoever answers it. It never answers by itself.
+router.post('/:kind/:id/check', route(async (req) => {
+  const { kind, id } = req.params;
+  if (!['leave', 'expense'].includes(kind) || !/^[a-f\d]{24}$/i.test(id)) throw fail(404, 'Request not found.');
+  const [request] = await load(req, kind, { _id: id }, 1);
+  if (!request?.canDecide) throw fail(404, 'This request is not waiting for you.');
+  return checkRequest(req, request);
+}));
 
 router.patch('/:kind/:id', async (req, res, next) => {
   try {

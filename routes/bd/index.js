@@ -8,6 +8,7 @@ const Proposal = require('../../models/Proposal');
 const { protect } = require('../../middleware/auth');
 const { bdOnly, bdPeople, companyMembers, fail, finalSay, managersOnly, mine, paymentsOnly, pick, projectsFor, readDay, readPerson, route, runsAccounts, runsBd, same, settingsFor } = require('../../utils/bd/access');
 const { FIGURES, incentives, monthFigures } = require('../../utils/bd/metrics');
+const { resultsOf } = require('../../utils/bd/results');
 const { handovers } = require('../../utils/bd/handovers');
 const { stagesOf } = require('../../utils/bd/stages');
 const { todoFor } = require('../../utils/bd/today');
@@ -79,6 +80,8 @@ router.get('/figures', managersOnly, route(async (req) => {
   });
   return { ...now, last: last.all, figures, canSetTargets: hasFullAccess(req.user) };
 }));
+
+router.get('/results', managersOnly, route((req) => resultsOf(req.companyOwnerId)));
 
 router.put('/targets', finalSay, route(async (req) => {
   const settings = await settingsFor(req.companyOwnerId);

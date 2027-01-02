@@ -39,6 +39,7 @@ const LOOKUPS = [
   ['probation', 'Whose probation ends', '/journeys/probation', HR],
   ['employee_requests', 'Requests between HR and employees', '/requests/desk/hr', HR],
   ['policies', 'Company policies', '/policies', HR],
+  ['policy', 'The full text of one policy from "policies"', '/policies', HR, { id: true, pick: true, only: ['_id', 'current', 'title', 'category', 'summary', 'body', 'version', 'archived'] }],
   ['team_performance', 'KPIs of the team this month', '/team', ['hr', 'accountant', 'project_manager', 'bd_manager']],
   ['projects', 'All projects: status, deadline, progress, next milestone', '/delivery/projects', PROJECTS],
   ['project', 'One project with its plan, tasks, milestones, updates and scope changes', '/delivery/projects/:id', PROJECTS, { id: true }],

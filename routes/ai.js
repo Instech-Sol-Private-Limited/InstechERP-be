@@ -15,13 +15,16 @@ const { answerQuestion, figuresOf, picture, prepare, startAnalysis } = require('
 const { fillForm } = require('../utils/ai/forms');
 const { readKey } = require('../utils/ai/key');
 const { WHY, learnFromEdits, learnFromFeedback } = require('../utils/ai/learning');
+const { checkBug, clientUpdate, explainResults, tasksFrom, todosFrom } = require('../utils/ai/suggest');
 const { usageOf } = require('../utils/ai/usage');
 const { helpWith } = require('../utils/ai/writing');
+const { managersOnly } = require('../utils/bd/access');
 const { isDateKey, isMonthKey, todayKey } = require('../utils/calendar');
+const { area, developmentOnly } = require('../utils/development/access');
 const { findDocument } = require('../utils/documents/access');
 const { fail, finalSay, pick, route, same } = require('../utils/hr/access');
 const { tellUsers } = require('../utils/notify');
-const { noPasswords } = require('../utils/projects/access');
+const { noPasswords, projectsOnly } = require('../utils/projects/access');
 const { hasFullAccess } = require('../utils/roles');
 const { isSecure } = require('../utils/requestOrigin');
 
@@ -52,6 +55,12 @@ router.post('/help', route(async (req) => {
 // A question about the page somebody is on, or about anything they can open themselves.
 router.post('/ask', route(askAssistant));
 router.post('/fill', route(fillForm));
+// Suggestions inside the modules, with the access rules of each module. Requests are checked in routes/approvals.js.
+router.post('/todos', route(todosFrom));
+router.post('/tasks', projectsOnly, route(tasksFrom));
+router.post('/client-update', projectsOnly, route(clientUpdate));
+router.post('/bug', developmentOnly, area('bugs', 'view'), route(checkBug));
+router.post('/proposals', managersOnly, route(explainResults));
 // What matters today, when somebody asks for it. It is made once a day for each person, and again when they want a fresh one.
 router.get('/brief', route(async (req) => briefOf(req)));
 router.post('/brief', route(makeBrief));
