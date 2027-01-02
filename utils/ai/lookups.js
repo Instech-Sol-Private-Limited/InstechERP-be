@@ -45,6 +45,7 @@ const LOOKUPS = [
   ['projects_attention', 'What is late or waits in projects', '/delivery/overview', DELIVERY],
   ['milestones', 'Milestones of every project with dates and payments', '/delivery/projects/milestones', PROJECTS],
   ['scope_changes', 'Scope changes', '/delivery/changes', DELIVERY],
+  ['support_tickets', 'Client support: tickets of delivered projects with what is late, support plans and hours used this month', '/support', [...PROJECTS, 'developer']],
   ['workload', 'How busy each developer is', '/delivery/workload', DELIVERY],
   ['project_figures', 'KPIs of projects', '/delivery/figures', DELIVERY],
   ['time_logs', 'Hours logged on projects', '/project-manager/time-logs', DELIVERY],

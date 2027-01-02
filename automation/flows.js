@@ -26,6 +26,8 @@ const GROUPS = [
   ['BD, project managers and clients', 'From a won client to the next project', [
     ['bd-follow-up', 'The calendar', 'BD'], ['bd-payment-soon', 'Projects', 'BD'], ['pm-change', 'Project managers', 'Operations'], ['flow-change-yes', 'Operations', 'Project managers and BD'], ['flow-change-no', 'Operations', 'Project managers'],
     ['flow-at-risk', 'Project managers', 'BD and Operations'], ['flow-delivered', 'Projects', 'Project managers'], ['flow-next-project', 'Project managers', 'BD'],
+    ['support-urgent', 'BD or project managers', 'Project managers'], ['support-assigned', 'BD or project managers', 'Whoever gets the ticket'], ['support-answer-late', 'The ERP', 'Whoever has the ticket and project managers'], ['support-solve-late', 'The ERP', 'Whoever has the ticket and project managers'],
+    ['support-hours', 'The ERP', 'Project managers and BD'], ['support-ends', 'The calendar', 'BD'],
   ]],
   ['Project managers and developers', 'Tasks, checks, bugs and releases', [
     ['pm-assigned', 'Project managers', 'Developer'], ['pm-due', 'The calendar', 'Developer'], ['pm-blocked', 'Developer', 'Project managers'], ['pm-check', 'Developer', 'Project managers'], ['pm-returned', 'Project managers', 'Developer'],

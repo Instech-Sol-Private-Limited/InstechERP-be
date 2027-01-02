@@ -95,6 +95,7 @@ app.use('/api/bd/proposals', require('./routes/bd/proposals'));
 app.use('/api/bd/leads', require('./routes/bd/leads'));
 app.use('/api/bd/payments', require('./routes/bd/payments'));
 app.use('/api/bd', require('./routes/bd'));
+app.use('/api/support', require('./routes/support'));
 app.use('/api/notes', require('./routes/delivery/notes'));
 app.use('/api/requests', require('./routes/requests'));
 app.use('/api/management', require('./routes/management'));
@@ -151,6 +152,7 @@ mongoose
     require('./utils/founder/weekly').start();
     require('./utils/meetings/reminders').start();
     require('./utils/accounts/repeats').start();
+    require('./utils/support/watch').start();
     require('./utils/hr/slackInvites').start();
     require('./utils/hr/policyTemplates').addPoliciesForAll().catch((err) => console.error('Company policies:', err));
     require('./automation/flows').installAll().catch((err) => console.error('Department flows:', err));

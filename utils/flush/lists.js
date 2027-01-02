@@ -15,7 +15,7 @@ const KEEP = {
 const CLEAR = {
   'Employees and HR': ['Employee', 'EmployeeAsset', 'DeskRequest', 'PerformanceReview', 'Kpi', 'Journey', 'JobOpening', 'Candidate', 'PolicyAcknowledgement', 'ManagerReport'],
   'Attendance and leave': ['Attendance', 'AttendanceCorrection', 'Punch', 'LeaveRequest'],
-  'Projects and development': ['Project', 'ProjectPlan', 'ProjectTask', 'ProjectAssignment', 'ProjectNote', 'ProjectUpdate', 'PaymentStage', 'ChangeRequest', 'TimeLog', 'Sprint', 'CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechNote', 'TechSheet', 'DailyUpdate', 'DeveloperSkill'],
+  'Projects and development': ['Project', 'ProjectPlan', 'ProjectTask', 'ProjectAssignment', 'ProjectNote', 'ProjectUpdate', 'PaymentStage', 'ChangeRequest', 'TimeLog', 'Sprint', 'CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechNote', 'TechSheet', 'DailyUpdate', 'DeveloperSkill', 'SupportTicket'],
   'Leads and sales': ['Lead', 'Proposal', 'BdInvoice', 'BdMoney', 'IncentivePayout'],
   Accounts: ['Payment', 'Invoice', 'Expense', 'ExpenseRequest', 'Vendor', 'Payroll', 'PayrollRun', 'PayrollRequest', 'PayAdjustment', 'Settlement', 'StaffLoan', 'CompanyLoan', 'CompanyAsset', 'MoneyAccount', 'MoneyTransfer', 'MonthClose', 'TaxDeposit', 'Repeat'],
   'Documents and uploaded files': ['OfficeDocument', 'DocumentVersion'],

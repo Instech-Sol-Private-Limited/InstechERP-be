@@ -64,7 +64,15 @@ const projectPlanSchema = new mongoose.Schema(
     deliveredOn: day,
     deliveredLate: { type: Boolean, default: null }, // null = there was no deadline
     acceptedOn: day,
-    supportUntil: day,
+    supportUntil: day, // free after delivery, or paid: see `support`
+    support: {
+      from: day, // empty = the day of delivery
+      kind: { type: String, enum: ['free', 'paid'], default: 'free' },
+      hours: { type: Number, min: 0, default: null }, // in a month, empty = no limit
+      targets: { type: mongoose.Schema.Types.Mixed, default: undefined }, // { urgent: { answer, solve } } in office hours, empty = the usual ones (utils/support/clock.js)
+      note: text(1000),
+      toldMonth: { type: String, default: '' }, // the month somebody was told that the hours are used up
+    },
     rating: { type: Number, min: 1, max: 5, default: null }, // from the client
     feedback: text(1000),
     lessons: text(2000),

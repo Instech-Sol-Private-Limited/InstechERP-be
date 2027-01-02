@@ -4,6 +4,7 @@ const ChangeRequest = require('../../models/ChangeRequest');
 const PaymentStage = require('../../models/PaymentStage');
 const Project = require('../../models/Project');
 const ProjectTask = require('../../models/ProjectTask');
+const SupportTicket = require('../../models/SupportTicket');
 const { protect } = require('../../middleware/auth');
 const { fail, finalSay, findProject, noPasswords, pick, projectFilter, projectsOnly, route, same, seesPrices } = require('../../utils/projects/access');
 const { bdManagers } = require('../../utils/bd/access');
@@ -45,8 +46,13 @@ const move = async (change, from, values) => {
 
 router.post('/', route(async (req) => {
   const project = await findProject(req, req.body.project);
+  // A wish from client support remembers its scope change.
+  const ticket = req.body.ticket ? await SupportTicket.findOne({ _id: req.body.ticket, project: project._id, owner: req.companyOwnerId }) : null;
+  if (req.body.ticket && !ticket) throw fail(404, 'Ticket not found.');
+  if (ticket?.change) throw fail(409, 'This ticket already has a scope change.');
   const full = await Project.findById(project._id).select('currency').lean();
   const change = await ChangeRequest.create({ ...read(req), currency: full.currency, owner: req.companyOwnerId, project: project._id, createdBy: req.user._id });
+  if (ticket) await SupportTicket.updateOne({ _id: ticket._id }, { change: change._id });
   changeEvent('waiting', change, project, req.user);
   return { _id: change._id };
 }, 201));
