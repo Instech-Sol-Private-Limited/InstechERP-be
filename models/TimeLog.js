@@ -6,6 +6,7 @@ const timeLogSchema = new mongoose.Schema({
   project: { type: mongoose.Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
   employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },
   task: { type: mongoose.Schema.Types.ObjectId, ref: 'ProjectTask', default: null },
+  ticket: { type: mongoose.Schema.Types.ObjectId, ref: 'SupportTicket', default: null }, // client support
   date: { type: Date, default: Date.now },
   hours: { type: Number, required: true, min: 0, max: 24 },
   taskTitle: { type: String, required: true, trim: true, maxlength: 160 },
@@ -19,6 +20,7 @@ const timeLogSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 timeLogSchema.index({ task: 1 });
+timeLogSchema.index({ ticket: 1 });
 
 async function recalcProjectDelivery(projectId) {
   if (!projectId) return;
@@ -41,6 +43,9 @@ async function recalcProjectDelivery(projectId) {
 timeLogSchema.pre('findOneAndUpdate', async function (next) {
   const existing = await this.model.findOne(this.getQuery()).select('project').lean();
   this._previousProject = existing?.project;
+  // Hours that move to another project leave the ticket behind.
+  const to = this.get('project');
+  if (to && existing && String(to) !== String(existing.project)) this.set('ticket', null);
   next();
 });
 

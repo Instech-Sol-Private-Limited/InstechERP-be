@@ -108,10 +108,10 @@ router.post('/:id/payments', route(async (req) => {
     readAccount(req.companyOwnerId, req.body, invoice.currency),
   ]);
   if (!project) throw fail(404, 'The project of this invoice no longer exists.');
-  await Payment.create({ user: project.user, project: project._id, invoice: invoice._id, currency: invoice.currency, exchangeRateSnapshot: setting.usdToPkrRate, amount, feeAmount: fee, taxAmount: tax, netAmount: amount - fee - tax, status: 'received', paymentMethod: String(req.body.paymentMethod || '').slice(0, 80), date: new Date(date), note: String(req.body.note || '').trim() || `Invoice ${invoice.number}`, ...where });
+  const payment = await Payment.create({ user: project.user, project: project._id, invoice: invoice._id, currency: invoice.currency, exchangeRateSnapshot: setting.usdToPkrRate, amount, feeAmount: fee, taxAmount: tax, netAmount: amount - fee - tax, status: 'received', paymentMethod: String(req.body.paymentMethod || '').slice(0, 80), date: new Date(date), note: String(req.body.note || '').trim() || `Invoice ${invoice.number}`, ...where });
   await recalcProjectFinancials(project._id, req.companyOwnerId);
   if (amount >= left - 0.005) invoiceEvent('paid', invoice, req.user);
-  return null;
+  return { _id: payment._id };
 }, 201));
 
 // A copy as a new draft, for work that is billed every month.

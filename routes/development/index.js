@@ -14,6 +14,7 @@ const { can, developmentOnly, fail, myProjects, noPasswords, pick, route, runsPr
 const { FIGURES, developmentFigures } = require('../../utils/development/metrics');
 const { isLate, lastRound } = require('../../utils/development/reviews');
 const { developersOf } = require('../../utils/development/team');
+const { linkTo, openTickets } = require('../../utils/support/tickets');
 const { addDays, todayKey } = require('../../utils/calendar');
 const { hasFullAccess } = require('../../utils/roles');
 
@@ -52,7 +53,7 @@ router.get('/today', route(async (req) => {
   if (!runsProjects(req.user)) {
     const employee = req.user.employee;
     const tests = can(req, 'testing');
-    const [reviews, tasks, bugs, releases, update, previous, logs, runs] = await Promise.all([
+    const [reviews, tasks, bugs, releases, update, previous, logs, runs, tickets] = await Promise.all([
       CodeReview.find({ owner, status: { $in: ['waiting', 'changes', 'approved'] }, $or: [{ reviewer: req.user._id }, { author: req.user._id }] }).populate('project author', 'name').populate('task', 'status').sort('createdAt').lean(),
       ProjectTask.find({ owner, assignee: employee, project: { $in: ids }, status: { $ne: 'done' } }).select('title project status due priority blocked checkNote returned kind').sort('due').lean(),
       toRetest(ids),
@@ -61,7 +62,9 @@ router.get('/today', route(async (req) => {
       DailyUpdate.findOne({ employee, day: { $lt: today, $gte: addDays(today, -7) } }).sort('-day').lean(),
       TimeLog.find({ owner, employee, date: { $gte: new Date(`${addDays(today, -4)}T00:00:00Z`) }, status: { $nin: ['draft', 'rejected'] } }).select('taskTitle date').sort('-date').lean(),
       tests ? TestRun.find({ project: { $in: ids }, finishedAt: null, $or: [{ createdBy: req.user._id }, { release: { $ne: null } }] }).select('title project').sort('createdAt').lean() : [],
+      openTickets(owner, { assignee: req.user._id }),
     ]);
+    for (const t of tickets) push(`Client ticket: ${t.title}`, `${t.project.name}, ${t.clock.what === 'answer' ? 'answer the client' : 'solve it'} by`, linkTo(t, '/development'), { late: t.clock.late, day: todayKey(t.clock.due) });
     // Somebody waiting for you comes before your own work.
     for (const r of reviews.filter((x) => x.status === 'waiting' && same(x.reviewer, req.user._id) && can(req, 'reviews'))) push(`Review the code: ${r.title}`, `${r.project?.name}, asked by ${r.author?.name || 'a colleague'}, answer by`, at('reviews', r._id), { late: isLate(r, today), day: lastRound(r).answerBy });
     for (const r of reviews.filter((x) => x.status === 'changes' && same(x.author, req.user._id))) push(`Change your code: ${r.title}`, lastRound(r).note.slice(0, 160), at('reviews', r._id));

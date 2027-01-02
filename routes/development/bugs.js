@@ -4,11 +4,13 @@ const BugReport = require('../../models/BugReport');
 const Employee = require('../../models/Employee');
 const ProjectAssignment = require('../../models/ProjectAssignment');
 const ProjectTask = require('../../models/ProjectTask');
+const SupportTicket = require('../../models/SupportTicket');
 const TestRun = require('../../models/TestRun');
 const { protect } = require('../../middleware/auth');
 const { area, can, checkLink, developmentOnly, fail, findMyProject, findOnProject, myProjects, noPasswords, pick, route, runsProjects, same, slim } = require('../../utils/development/access');
 const { bugEvent } = require('../../utils/development/events');
 const { taskEvent } = require('../../utils/projects/events');
+const { ticketFilter } = require('../../utils/support/tickets');
 const { updateProgress } = require('../../utils/projects/progress');
 const { todayKey } = require('../../utils/calendar');
 
@@ -76,6 +78,10 @@ router.post('/', route(async (req) => {
   const result = run?.results.id(req.body.result);
   if (req.body.run && !result) throw fail(404, 'Test not found.');
   if (result?.bug) throw fail(409, 'This test already has a bug.');
+  // So does the ticket of a client.
+  const ticket = req.body.ticket ? await SupportTicket.findOne({ $and: [{ _id: req.body.ticket, project: project._id }, await ticketFilter(req)] }) : null;
+  if (req.body.ticket && !ticket) throw fail(404, 'Ticket not found.');
+  if (ticket?.bug) throw fail(409, 'This ticket already has a bug.');
   const task = new ProjectTask({ ...pick(req.body, ['title', 'link']), ...plan, priority: plan.priority || PRIORITY[report.severity], kind: 'bug', owner: req.companyOwnerId, project: project._id, createdBy: req.user._id, details: String(req.body.actual || '') });
   report.task = task._id;
   await report.validate();
@@ -85,6 +91,7 @@ router.post('/', route(async (req) => {
     result.set({ bug: task._id, result: 'fail', by: req.user._id });
     await run.save();
   }
+  if (ticket) await SupportTicket.updateOne({ _id: ticket._id }, { bug: task._id });
   await updateProgress(project._id);
   bugEvent('reported', report, task, project, req.user);
   if (task.assignee && !same(task.assignee, req.user.employee)) taskEvent('assigned', task, project, req.user);

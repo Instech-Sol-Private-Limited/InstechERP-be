@@ -67,7 +67,7 @@ module.exports = [
     columns: [
       project, col('brief.overview', 'Overview'), col('brief.design', 'Design'), col('brief.included', 'Included', 'lines'), col('brief.excluded', 'Not included', 'lines'), col('brief.notes', 'Notes'), col('brief.technology', 'Technology'), col('brief.website', 'Website'), col('brief.channel', 'Spoken to on'), col('brief.access', 'Who has the logins'), parts('brief.links', 'Links', ['label', 'url']),
       parts('milestones', 'Milestones', ['title', 'startOn', 'due', 'doneOn', 'note']), parts('materials', 'Needed from the client', ['title', 'due', 'doneOn', 'note']), parts('risks', 'Risks', ['title', 'likelihood', 'impact', 'response', 'doneOn']), parts('checklist', 'Launch checklist', ['title', 'group', 'doneOn']),
-      col('agreedOn', 'Brief agreed on', 'read'), col('deliveredOn', 'Delivered on', 'read'), col('acceptedOn', 'Accepted on', 'read'), col('supportUntil', 'Support until', 'read'), col('rating', 'Client rating', 'read'), col('feedback', 'Client feedback', 'read'), col('lessons', 'Lessons'),
+      col('agreedOn', 'Brief agreed on', 'read'), col('deliveredOn', 'Delivered on', 'read'), col('acceptedOn', 'Accepted on', 'read'), col('supportUntil', 'Support until', 'read'), col('support.kind', 'Kind of support', 'read'), col('support.hours', 'Support hours a month', 'read'), col('rating', 'Client rating', 'read'), col('feedback', 'Client feedback', 'read'), col('lessons', 'Lessons'),
     ],
     async check(doc) {
       if (doc.agreedOn && (doc.isModified('brief.included') || doc.isModified('brief.excluded'))) throw fail(400, 'This brief is agreed. Use a scope change for what is in and out');

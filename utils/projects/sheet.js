@@ -112,7 +112,7 @@ async function createProject({ owner, user, body, lead = null, bd = null }) {
 
   // Somebody who came straight to a project still counts as a client that was won.
   const value = type === 'fixed' ? price : cents(body.value) || null;
-  const client = lead || (bd ? new Lead({ owner, bd, clientName, source: body.source || 'returning', repliedOn: today, value, currency: project.currency }) : null);
+  const client = lead || (bd ? new Lead({ owner, bd, clientName, team: project.platform === 'fiverr' ? 'fiverr' : 'upwork', source: body.source || 'returning', repliedOn: today, value, currency: project.currency }) : null);
   await Promise.all([project, plan, ...stages, ...tasks, ...(client ? [client] : [])].map((d) => d.validate()));
 
   if (client && !lead) await client.save();

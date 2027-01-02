@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { body, validationResult } = require('express-validator');
 const Employee = require('../models/Employee');
+const Training = require('../models/Training');
 const User = require('../models/User');
 const Designation = require('../models/Designation');
 const Attendance = require('../models/Attendance');
@@ -249,6 +250,7 @@ router.delete('/:id', canManage, async (req, res, next) => {
       Journey.deleteMany({ employee: employee._id }),
       forgetRecord(req.companyOwnerId, employee._id),
       PolicyAcknowledgement.deleteMany({ employee: employee._id }),
+      Training.deleteMany({ employee: employee._id }),
       EmployeeAsset.deleteMany({ employee: employee._id }),
       DailyUpdate.deleteMany({ employee: employee._id }),
       DeveloperSkill.deleteMany({ employee: employee._id }),

@@ -27,6 +27,7 @@ router.post('/', async (req, res, next) => {
     const employee = req.user.employee && await Employee.findOne({ _id: req.user.employee, owner: req.companyOwnerId }).select('manager').lean();
     const request = await ExpenseRequest.create({
       ...data,
+      buy: req.body.buy === true ? {} : null,
       ...mine(req),
       requesterName: req.user.name,
       employee: employee?._id || null,

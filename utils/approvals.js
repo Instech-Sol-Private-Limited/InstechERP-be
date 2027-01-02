@@ -9,6 +9,7 @@ const LeaveRequest = require('../models/LeaveRequest');
 const PayAdjustment = require('../models/PayAdjustment');
 const PayrollRequest = require('../models/PayrollRequest');
 const User = require('../models/User');
+const { noteDoubleLater } = require('./accounts/looks');
 const { STAGES, DEFAULT_FLOW, KINDS, STAGE_ROLE } = require('./approvalStages');
 const { MANAGER_ROLES, hasFullAccess } = require('./roles');
 const { daysAtWork } = require('./holidays');
@@ -18,6 +19,7 @@ const { applyCorrection, undoCorrection } = require('./corrections');
 const { place, readAmount } = require('./accounts/adjustments');
 const { requestEvent, waitingEvent } = require('./recordEvents');
 const { tellEmployees } = require('./notify');
+const { approvedToBuy } = require('./operations/buying');
 
 const MODELS = { leave: LeaveRequest, expense: ExpenseRequest, attendance: AttendanceCorrection, payroll: PayrollRequest };
 const same = (a, b) => !!a && !!b && String(a._id || a) === String(b._id || b);
@@ -120,6 +122,7 @@ const expenseFrom = (request) =>
     date: new Date(`${request.date}T00:00:00.000Z`),
     vendor: request.vendor,
     status: 'pending', // Accounts marks it as paid
+    link: request.receiptLink,
     note: `Approved request from ${request.requesterName || 'staff'}${request.note ? `. ${request.note}` : ''}`.slice(0, 300),
   });
 
@@ -202,6 +205,7 @@ async function decide({ kind, id, owner, user, decision, comment = '', answer })
   if (days) await markLeave(updated, days, user);
   try {
     if (expense) await expense.save();
+    if (expense) noteDoubleLater(expense, user);
     if (updated.status === 'approved' && kind === 'attendance') await applyCorrection(updated, user);
     if (updated.status === 'approved' && kind === 'payroll' && updated.outcome.side !== 'none') {
       const { side, amount, currency } = updated.outcome;
@@ -217,6 +221,7 @@ async function decide({ kind, id, owner, user, decision, comment = '', answer })
   if (updated.status === 'pending') waitingEvent(kind, updated, about);
   else {
     requestEvent(kind, updated.status, updated, about);
+    if (kind === 'expense' && updated.status === 'approved') approvedToBuy(updated);
     tellResult(kind, updated, updated.status, comment.trim());
   }
   return updated;

@@ -65,7 +65,7 @@ router.get('/new', makersOnly, route(async (req) => {
   const [managers, people, lead, settings] = await Promise.all([
     User.find({ companyOwner: owner, role: 'project_manager', status: 'active' }).select('name').sort('name').lean(),
     runsBd(req.user) ? bdPeople(owner) : [],
-    req.query.lead ? Lead.findOne({ _id: req.query.lead, ...mine(req, 'bd') }).lean() : null,
+    req.query.lead ? Lead.findOne({ _id: req.query.lead, ...mine(req, 'bd') }).populate('prospect', 'email').lean() : null,
     settingsFor(owner),
   ]);
   if (req.query.lead && !lead) throw fail(404, 'Client not found, or they are not yours.');

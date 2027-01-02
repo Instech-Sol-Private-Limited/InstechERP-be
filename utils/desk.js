@@ -1,12 +1,12 @@
-// Requests between employees and HR or Accounts (models/DeskRequest.js).
+// Requests between employees and HR, Accounts or Operations (models/DeskRequest.js).
 const DeskRequest = require('../models/DeskRequest');
 const { emitEvent } = require('./events');
 const { fail } = require('./hr/access');
 const { readLink } = require('./links');
 const { tellDesk, tellEmployees } = require('./notify');
 
-const DESK_NAME = { hr: 'HR', accounts: 'Accounts' };
-const DESK_PAGE = { hr: '/hr?tab=asks', accounts: '/accounts?tab=asks' };
+const DESK_NAME = { hr: 'HR', accounts: 'Accounts', operations: 'Operations' };
+const DESK_PAGE = { hr: '/hr?tab=asks', accounts: '/accounts?tab=asks', operations: '/operations?tab=help' };
 const OPEN = ['with_employee', 'with_staff'];
 
 // `files` are documents that were checked before: [{ document, name }].
@@ -18,7 +18,7 @@ const readMessage = (body, required = true, files = []) => {
 };
 
 const deskEvent = (what, request, actor, employee) =>
-  emitEvent(`requests.desk.${what}`, { owner: request.owner, actor: actor._id, employee: request.employee, record: { kind: 'desk', id: request._id, label: request.title }, data: { desk: request.desk, topic: request.topic, dueDate: request.dueDate || null, employeeName: employee?.employeeName } });
+  emitEvent(`requests.desk.${what}`, { owner: request.owner, actor: actor._id, employee: request.employee, record: { kind: 'desk', id: request._id, label: request.title, link: DESK_PAGE[request.desk] }, data: { desk: request.desk, topic: request.topic, dueDate: request.dueDate || null, employeeName: employee?.employeeName } });
 
 // Moves a request on: a message, a new holder, or the end. `from` is where it must be now.
 async function moveOn(filter, from, { user, side, message, status }) {

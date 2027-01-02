@@ -41,7 +41,8 @@ async function noteStage(owner, before, project) {
   // Days the client caused moved the deadline. Days we took ourselves still count as late.
   const plan = await planFor(owner, project._id);
   const fair = deadline && addDays(deadline, -ownDays(plan));
-  await ProjectPlan.updateOne({ project: project._id }, is ? { deliveredOn: today, deliveredLate: deadline ? today > fair : null, supportUntil: addDays(today, SUPPORT_DAYS) } : { deliveredOn: null, deliveredLate: null, supportUntil: null, acceptedOn: null });
+  const paid = plan.support?.kind === 'paid'; // keeps the dates that were agreed
+  await ProjectPlan.updateOne({ project: project._id }, is ? { deliveredOn: today, deliveredLate: deadline ? today > fair : null, ...(!paid && { supportUntil: addDays(today, SUPPORT_DAYS) }) } : { deliveredOn: null, deliveredLate: null, ...(!paid && { supportUntil: null }), acceptedOn: null });
   if (is) {
     await Project.updateOne({ _id: project._id }, { completionPercent: 100 });
     // Loaded here, because the BD files need this one.

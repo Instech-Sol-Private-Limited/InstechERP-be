@@ -35,6 +35,7 @@ const userSchema = new mongoose.Schema(
     role: { type: String, enum: ROLES, default: 'admin' },
     permissions: { type: permissionSchema, default: () => ({}) },
     status: { type: String, enum: ['active', 'disabled'], default: 'active' },
+    bdTeams: [{ type: String, enum: ['upwork', 'fiverr', 'outreach'] }], // which BD teams a BD works in (utils/bd/teams.js)
     // The HR record this login belongs to. Always set for portal logins; for staff it opens
     // their own timesheet and leave.
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null },

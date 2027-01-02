@@ -3,11 +3,12 @@ const Lead = require('../../models/Lead');
 const PaymentStage = require('../../models/PaymentStage');
 const ProjectPlan = require('../../models/ProjectPlan');
 const { linkTo, withStates } = require('../../utils/bd/stages');
+const { TEAMS, teamOf } = require('../../utils/bd/teams');
 
 const text = (key, label) => ({ key, label, type: 'text' });
 const page = (link, roleLinks) => ({ about: 'none', link, portalLink: link, roleLinks: { hr: '', accountant: '', project_manager: '', ...roleLinks } });
 const BD = { key: 'bd', label: 'The BD whose client it is' };
-const LEAD = { ...page('/bd?tab=leads'), group: 'Clients and leads', recordLabel: 'Client', people: [BD], fields: [text('niche', 'Niche'), text('country', 'Country'), text('profile', 'Profile')] };
+const LEAD = { ...page('/bd?tab=leads'), group: 'Clients and leads', recordLabel: 'Client', people: [BD], fields: [text('niche', 'Niche'), text('country', 'Country'), text('profile', 'Profile'), text('team', 'Team')] };
 const PAYMENT = { ...page('/delivery?tab=projects', { accountant: '/accounts?tab=clients', project_manager: '/delivery?tab=projects' }), group: 'Client payments', recordLabel: 'Payment', people: [BD], fields: [text('project', 'Project'), text('clientName', 'Client')] };
 
 module.exports = {
@@ -17,7 +18,7 @@ module.exports = {
     { ...LEAD, key: 'bd.lead.dead', label: 'A lead is dead' },
     {
       ...LEAD, key: 'bd.lead.follow_up', kind: 'date', label: 'A follow-up is planned',
-      find: async ({ owner, day }) => (await Lead.find({ owner, status: { $in: Lead.OPEN }, followUpOn: day }).lean()).map((l) => ({ record: { kind: 'lead', id: l._id, label: l.clientName, link: `/bd?tab=leads&open=${l._id}` }, data: { niche: l.niche, country: l.country, profile: l.profile }, people: { bd: l.bd } })),
+      find: async ({ owner, day }) => (await Lead.find({ owner, status: { $in: Lead.OPEN }, followUpOn: day }).lean()).map((l) => ({ record: { kind: 'lead', id: l._id, label: l.clientName, link: `/bd?tab=leads&open=${l._id}` }, data: { niche: l.niche, country: l.country, profile: l.profile, team: TEAMS[teamOf(l)] }, people: { bd: l.bd } })),
     },
     { ...PAYMENT, key: 'bd.payment.ready', label: 'A client can be asked for a payment' },
     { ...PAYMENT, key: 'bd.payment.requested', label: 'A client is asked for a payment' },
@@ -51,7 +52,7 @@ module.exports = {
     {
       key: 'bd-log', group: 'Time', name: 'Daily log reminder', description: 'Reminds the BDs every working day to complete their log.',
       trigger: { key: 'schedule', config: { every: 'weekday', time: '17:30' } },
-      steps: [{ action: 'notify', config: { to: ['role:bd'], title: 'Complete your daily log', message: 'Add the proposals you sent today, and mark the ones clients have viewed or answered.' } }],
+      steps: [{ action: 'notify', config: { to: ['role:bd'], title: 'Complete your daily log', message: 'Add what you sent today on Upwork, Fiverr, LinkedIn, by phone or by email, and mark who has answered.' } }],
     },
   ],
 };

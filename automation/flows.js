@@ -26,6 +26,8 @@ const GROUPS = [
   ['BD, project managers and clients', 'From a won client to the next project', [
     ['bd-follow-up', 'The calendar', 'BD'], ['bd-payment-soon', 'Projects', 'BD'], ['pm-change', 'Project managers', 'Operations'], ['flow-change-yes', 'Operations', 'Project managers and BD'], ['flow-change-no', 'Operations', 'Project managers'],
     ['flow-at-risk', 'Project managers', 'BD and Operations'], ['flow-delivered', 'Projects', 'Project managers'], ['flow-next-project', 'Project managers', 'BD'],
+    ['support-urgent', 'BD or project managers', 'Project managers'], ['support-assigned', 'BD or project managers', 'Whoever gets the ticket'], ['support-answer-late', 'The ERP', 'Whoever has the ticket and project managers'], ['support-solve-late', 'The ERP', 'Whoever has the ticket and project managers'],
+    ['support-hours', 'The ERP', 'Project managers and BD'], ['support-ends', 'The calendar', 'BD'],
   ]],
   ['Project managers and developers', 'Tasks, checks, bugs and releases', [
     ['pm-assigned', 'Project managers', 'Developer'], ['pm-due', 'The calendar', 'Developer'], ['pm-blocked', 'Developer', 'Project managers'], ['pm-check', 'Developer', 'Project managers'], ['pm-returned', 'Project managers', 'Developer'],
@@ -38,7 +40,15 @@ const GROUPS = [
     ['see-birthday', 'The calendar', 'The employee'], ['anniversary', 'The calendar', 'Employee and manager'], ['see-details', 'The ERP', 'New employee'], ['see-policy', 'The ERP', 'Who has not confirmed'], ['see-policy-late', 'The ERP', 'Employee and manager'],
     ['see-candidate', 'The ERP', 'HR'], ['see-probation', 'The ERP', 'HR'], ['see-last-day', 'The calendar', 'HR and manager'],
     ['see-project', 'The ERP', 'Project managers'], ['see-client', 'The ERP', 'Project managers'], ['see-handover', 'The ERP', 'Project managers and Operations'], ['see-sprint', 'The calendar', 'Project managers'], ['deadline', 'The calendar', 'Project managers'], ['pm-milestone', 'The calendar', 'Project managers'], ['see-late-project', 'The ERP', 'Project managers and Operations'], ['see-review', 'The ERP', 'Reviewer'],
-    ['bd-won', 'BD', 'BD and project managers'], ['see-lead', 'The ERP', 'BD'], ['see-payment', 'The ERP', 'Accounts'], ['see-draft', 'The ERP', 'Accounts'], ['see-repeated-invoice', 'The ERP', 'Accounts'], ['see-repeated-bill', 'The ERP', 'Accounts'], ['see-late-bill', 'The ERP', 'Accounts and Operations'], ['accounts-close', 'The calendar', 'Accounts'],
+    ['bd-won', 'BD', 'BD and project managers'], ['see-lead', 'The ERP', 'BD'], ['see-payment', 'The ERP', 'Accounts'], ['see-draft', 'The ERP', 'Accounts'], ['see-repeated-invoice', 'The ERP', 'Accounts'], ['see-repeated-bill', 'The ERP', 'Accounts'], ['see-late-bill', 'The ERP', 'Accounts and Operations'], ['see-double-bill', 'The ERP', 'Accounts'], ['accounts-statement', 'The calendar', 'Accounts'], ['accounts-close', 'The calendar', 'Accounts'],
+  ]],
+  ['Training and surveys', 'What people learn, and what they think of the company', [
+    ['grow-given', 'HR and managers', 'The employee'], ['grow-soon', 'The calendar', 'The employee'], ['grow-late', 'The ERP', 'Employee and manager'], ['grow-certificate', 'The calendar', 'Employee, manager and HR'],
+    ['grow-survey', 'HR', 'Everybody who is asked'], ['grow-survey-last', 'The calendar', 'Who has not answered'], ['grow-survey-closed', 'The ERP', 'HR'],
+  ]],
+  ['Operations', 'Buying, equipment, subscriptions and help for everybody', [
+    ['ops-help', 'The ERP', 'Operations'], ['ops-buy', 'The ERP', 'Operations'], ['ops-late', 'The ERP', 'Operations'], ['ops-renew', 'The calendar', 'Operations and whoever looks after it'],
+    ['ops-access', 'The ERP', 'Operations'], ['ops-warranty', 'The calendar', 'Operations'], ['ops-service', 'The calendar', 'Operations'],
   ]],
 ];
 const FLOWS = GROUPS.flatMap(([group, , rows]) => rows.map(([key, from, to]) => ({ key, group, from, to, template: catalog.templates.find((t) => t.key === key) })));

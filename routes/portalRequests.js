@@ -115,15 +115,15 @@ router.post('/requests/desk', route(async (req) => {
   if (!DeskRequest.DESKS.includes(desk)) throw fail(400, 'Choose who you want to ask.');
   if (!DeskRequest.EMPLOYEE_TOPICS[desk].includes(topic)) throw fail(400, 'Choose what it is about.');
   const message = readMessage(req.body, false, await readFiles(req));
-  const request = await DeskRequest.create({ ...mine(req), desk, topic, title, askedBy: 'employee', status: 'with_staff', createdBy: req.user._id, messages: message.text || message.link || message.files.length ? [{ ...message, by: req.user._id, side: 'employee' }] : [] });
+  const request = await DeskRequest.create({ ...mine(req), desk, topic, title, urgent: desk === 'operations' && req.body.urgent === true, askedBy: 'employee', status: 'with_staff', createdBy: req.user._id, messages: message.text || message.link || message.files.length ? [{ ...message, by: req.user._id, side: 'employee' }] : [] });
   const employee = await me(req);
   deskEvent('received', request, req.user, employee);
-  await tellDesk(req.companyOwnerId, desk, { title: `${employee.employeeName} asks: ${request.title}`, link: DESK_PAGE[desk] });
+  await tellDesk(req.companyOwnerId, desk, { title: `${request.urgent ? 'Urgent: ' : ''}${employee.employeeName} asks: ${request.title}`, link: DESK_PAGE[desk] });
   return { _id: request._id };
 }, 201));
 
 router.post('/requests/desk/:id/reply', route(async (req) => {
-  // They can also add something while it is with HR or Accounts.
+  // They can also add something while it is with the department.
   const request = await moveOn({ _id: req.params.id, ...mine(req) }, ['with_employee', 'with_staff'], { user: req.user, side: 'employee', message: readMessage(req.body, true, await readFiles(req)), status: 'with_staff' });
   const employee = await me(req);
   deskEvent('answered', request, req.user, employee);

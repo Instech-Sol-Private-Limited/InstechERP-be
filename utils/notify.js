@@ -13,10 +13,10 @@ const tellEmployees = quietly(async (owner, employees, what) => send(owner, awai
 
 const tellUsers = quietly((owner, users, what) => send(owner, [...new Set(users.filter(Boolean).map((u) => String(u._id || u)))], what));
 
-const DESK_ROLE = { hr: 'hr', accounts: 'accountant' };
+const DESK_ROLE = { hr: ['hr'], accounts: ['accountant'], operations: ['operations_manager', 'admin'] };
 // Whoever works there, or the people with full access when nobody does.
 const tellDesk = quietly(async (owner, desk, what) => {
-  const staff = await User.find({ companyOwner: owner, role: DESK_ROLE[desk], status: 'active' }).distinct('_id');
+  const staff = await User.find({ companyOwner: owner, role: { $in: DESK_ROLE[desk] }, status: 'active' }).distinct('_id');
   await send(owner, staff.length ? staff : await User.find({ $or: [{ _id: owner }, { companyOwner: owner }], role: { $in: FULL_ACCESS_ROLES }, status: 'active' }).distinct('_id'), what);
 });
 

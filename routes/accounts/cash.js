@@ -1,5 +1,6 @@
 // Bank accounts, wallets and cash boxes: what went through them, and whether they match the statement.
 const express = require('express');
+const BankStatement = require('../../models/BankStatement');
 const Expense = require('../../models/Expense');
 const MoneyAccount = require('../../models/MoneyAccount');
 const MoneyTransfer = require('../../models/MoneyTransfer');
@@ -8,10 +9,11 @@ const Payroll = require('../../models/Payroll');
 const TaxDeposit = require('../../models/TaxDeposit');
 const { protect } = require('../../middleware/auth');
 const { accountsOnly, fail, pick, route } = require('../../utils/accounts/access');
+const { bankAt, checkedAt } = require('../../utils/accounts/statements');
 const { balanceOf, balances, cents, membersOf, movements, readAccount, readDay, unassigned } = require('../../utils/accounts/ledger');
 const { lastDayOf } = require('../../utils/accounts/pay');
 const { assertOpen } = require('../../utils/accounts/periods');
-const { isDateKey, isMonthKey } = require('../../utils/calendar');
+const { addDays, isDateKey, isMonthKey, todayKey } = require('../../utils/calendar');
 const { getCurrencySetting } = require('../../utils/currency');
 
 const router = express.Router();
@@ -25,6 +27,9 @@ const find = async (req, id = req.params.id) => {
 
 router.get('/', route(async (req) => {
   const { accounts, total } = await balances(req.companyOwnerId);
+  // How far the statements of the bank are in, and whether that covers last month.
+  const checked = await checkedAt(req.companyOwnerId, addDays(`${todayKey().slice(0, 7)}-01`, -1));
+  accounts.forEach((a) => { const c = checked.find((x) => String(x._id) === String(a._id)); a.statement = c ? { until: c.until, covered: c.balance !== null } : null; });
   return { accounts, total, unlinked: await unassigned(req.companyOwnerId) };
 }));
 
@@ -39,7 +44,7 @@ router.post('/', route(async (req) => {
   return { _id: account._id };
 }, 201));
 
-const isUsed = async (account) => (await Promise.all([Payment, Expense, Payroll, TaxDeposit].map((M) => M.exists({ account: account._id })).concat(MoneyTransfer.exists({ $or: [{ from: account._id }, { to: account._id }] })))).some(Boolean);
+const isUsed = async (account) => (await Promise.all([Payment, Expense, Payroll, TaxDeposit].map((M) => M.exists({ account: account._id })).concat(BankStatement.exists({ account: account._id }), MoneyTransfer.exists({ $or: [{ from: account._id }, { to: account._id }] })))).some(Boolean);
 
 router.patch('/:id', route(async (req) => {
   const account = await find(req);
@@ -69,7 +74,7 @@ router.get('/:id/month/:month', route(async (req) => {
   const rows = await movements(req.companyOwnerId, account, usdToPkrRate, { until: lastDayOf(month) });
   const inMonth = rows.filter((r) => r.day >= `${month}-01`);
   const end = balanceOf(account, rows);
-  return { account, rows: inMonth, start: cents(end - inMonth.reduce((s, r) => s + r.amount, 0)), end, check: account.checks.find((c) => c.month === month) || null };
+  return { account, rows: inMonth, start: cents(end - inMonth.reduce((s, r) => s + r.amount, 0)), end, check: account.checks.find((c) => c.month === month) || null, bank: await bankAt(account._id, lastDayOf(month)) };
 }));
 
 router.put('/:id/check/:month', route(async (req) => {
@@ -96,8 +101,8 @@ router.post('/transfers', route(async (req) => {
   if (!(source && target) && !String(req.body.note || '').trim()) throw fail(400, 'Say what the correction is for.');
   for (const account of [source, target].filter(Boolean)) if (date < account.openingDate) throw fail(400, `${account.name} is only used from ${account.openingDate}.`);
   await assertOpen(req.companyOwnerId, date);
-  await MoneyTransfer.create({ owner: req.companyOwnerId, createdBy: req.user._id, date, from: source?._id || null, to: target?._id || null, amountOut: source ? out : 0, amountIn: target ? into : 0, note: req.body.note });
-  return null;
+  const transfer = await MoneyTransfer.create({ owner: req.companyOwnerId, createdBy: req.user._id, date, from: source?._id || null, to: target?._id || null, amountOut: source ? out : 0, amountIn: target ? into : 0, note: req.body.note });
+  return { _id: transfer._id };
 }, 201));
 
 router.delete('/transfers/:id', route(async (req) => {

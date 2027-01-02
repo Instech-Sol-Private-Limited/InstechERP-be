@@ -5,7 +5,7 @@ const text = (max) => ({ type: String, trim: true, maxlength: max, default: '' }
 const user = { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null };
 
 const OPEN = ['new', 'engaging', 'meeting', 'ghosting'];
-const SOURCES = ['proposal', 'invite', 'direct', 'returning', 'referral'];
+const SOURCES = ['proposal', 'invite', 'direct', 'returning', 'referral', 'message', 'order', 'linkedin', 'call', 'email'];
 const LOST = ['hired_other', 'budget', 'no_answer', 'not_real', 'not_a_fit', 'job_cancelled', 'other'];
 
 // A client who answered. It stays with the same person from the first answer until the project is handed over.
@@ -15,10 +15,13 @@ const leadSchema = new mongoose.Schema(
     bd: user,
     bdName: text(60), // imported from the old sheet, for somebody without a login
     proposal: { type: mongoose.Schema.Types.ObjectId, ref: 'Proposal', default: null },
+    team: { type: String, enum: ['upwork', 'fiverr', 'outreach'], default: 'upwork' },
+    prospect: { type: mongoose.Schema.Types.ObjectId, ref: 'Prospect', default: null }, // from the outreach team
     clientName: { ...text(120), required: [true, "Write the client's name"] },
     country: text(80),
     profile: text(60),
     source: { type: String, enum: SOURCES, default: 'proposal' },
+    gig: text(60), // Fiverr only
     niche: text(60),
     title: text(300),
     link: text(500),
