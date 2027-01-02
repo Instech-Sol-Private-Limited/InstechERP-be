@@ -83,7 +83,7 @@ async function warn(owner, before, after, limit) {
 }
 
 // Returns { text, data, use }: `data` when a `schema` was given, `use` is the id for feedback. `earlier` are the messages before
-// this one. With `tools`, `run(input)` returns { text, failed } for each thing the AI wants to look up.
+// this one. With `tools`, `run(input, name)` returns { text, failed } for each thing the AI wants to look up.
 async function ask({ owner, user = null, feature, action, system, text, earlier = [], schema = null, tools = null, run = null, deep = false, settings = null, page = '' }) {
   const key = readKey();
   if (!key) throw fail(503, 'The AI is not set up yet.');
@@ -112,7 +112,7 @@ async function ask({ owner, user = null, feature, action, system, text, earlier 
       if (answer.stop_reason !== 'tool_use' || !run) break;
       const wanted = answer.content.filter((b) => b.type === 'tool_use');
       const results = await Promise.all(wanted.map(async (b) => {
-        const { text: content, failed } = await run(b.input).catch((err) => { console.error('AI look-up:', err.message); return { text: 'That could not be read.', failed: true }; });
+        const { text: content, failed } = await run(b.input, b.name).catch((err) => { console.error('AI look-up:', err.message); return { text: 'That could not be read.', failed: true }; });
         return { type: 'tool_result', tool_use_id: b.id, content, ...(failed && { is_error: true }) };
       }));
       // Its own thinking goes back unchanged, or the service refuses the next message.
