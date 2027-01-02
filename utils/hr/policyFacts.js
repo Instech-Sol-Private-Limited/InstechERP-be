@@ -10,6 +10,7 @@ const { settingsFor } = require('../accounts/settings');
 const { flowFor } = require('../approvals');
 const { allowanceFor } = require('../leave');
 const { companyFor } = require('../mail/records');
+const { shiftLength } = require('../shifts');
 const { fail } = require('./access');
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -43,8 +44,13 @@ function breakText(shifts) {
 }
 // The fallbacks are the rules in Hik-Connect on 1 January 2027, until the ERP has settings of its own for them.
 const overtimeText = ({ overtimeAfterMinutes: from = 120 }) => (from === null ? 'The ERP does not count overtime by itself. Your manager writes it down for Accounts.' : `Overtime counts when you work at least ${length(from) || 'a minute'} longer than your shift. Work before your shift or on a day off is counted only when it was agreed in writing.`);
-const noCheckInText = ({ noRecordAbsent: absent }) => (absent ? 'A working day without a check-in and without leave counts as absent.' : 'When you miss a working day without leave, HR records it as absent.');
-const noCheckOutText = ({ missingCheckOutAbsent: absent }) => (absent ? 'A day without a check-out counts as absent until it is corrected.' : 'If you forgot to check out, ask for a correction the next day.');
+// Nine hours a day is the legal limit, so a longer shift needs the person's own wish and pay for the hours on top.
+function longShiftText(shifts) {
+  const names = shifts.filter((s) => shiftLength(s) > 9 * 60).map((s) => s.name);
+  return names.length ? ` A shift of more than 9 hours (${sentence(names)}) is worked only by somebody who asked for it, and it is agreed in writing. They can go back to a normal shift whenever they want. The hours above 9 a day are paid as overtime.` : '';
+}
+const noCheckInText = ({ noRecordAbsent: absent }) => (absent ? 'A working day without a check-in and without leave counts as absent until a correction is approved.' : 'When you miss a working day without leave, HR records it as absent.');
+const noCheckOutText = ({ missingCheckOutAbsent: absent }) => (absent ? 'A day without a check-out counts as absent until a correction is approved.' : 'If you forgot to check out, ask for a correction the next day.');
 
 const STEP = { manager: 'your manager', hr: 'HR', accounts: 'Accounts', operations: 'the Operations Manager' };
 const stepsText = (stages) => stages.map((s) => STEP[s]).join(', then ');
@@ -58,7 +64,7 @@ const KNOWN = [
   ['work.early', 'Leaving early counts from, minutes before the end', '/hr?tab=shifts', (c) => length(c.office.earlyLeaveMinutes ?? 10) || '0 minutes'],
   ['work.noCheckIn', 'A day without a check-in', '/hr?tab=shifts', (c) => noCheckInText(c.office)],
   ['work.noCheckOut', 'A day without a check-out', '/hr?tab=shifts', (c) => noCheckOutText(c.office)],
-  ['work.overtimeFrom', 'When overtime counts', '/hr?tab=shifts', (c) => overtimeText(c.office)],
+  ['work.overtimeFrom', 'When overtime counts', '/hr?tab=shifts', (c) => overtimeText(c.office) + longShiftText(c.shifts)],
   ['fix.days', 'Days back an attendance correction can go', '/hr?tab=corrections', (c) => c.office.correctionDays],
   ['fix.limit', 'Corrections a month', '/hr?tab=corrections', (c) => (c.office.correctionLimit ? `up to ${c.office.correctionLimit}` : 'as many as needed')],
   ['steps.leave', 'Who answers a leave request', '/settings', (c) => stepsText(c.flow.leave)],
@@ -71,6 +77,7 @@ const KNOWN = [
   ['security.twoStep', 'Two-step sign-in', '/settings', (c) => TWO_STEP[c.security?.twoStepFor || 'nobody']],
 ];
 
+// `start` is an answer that still has [gaps]: it stays open until they are filled in.
 // Asked once. `most` is the highest number; without it the answer is text. `saves` belongs to a setting of the ERP.
 const ASKED = [
   { key: 'leave.annual', group: 'Leave', label: 'Annual leave, days a year', most: 60, suggest: '14', why: SHOPS, saves: 'annual' },
@@ -97,7 +104,7 @@ const ASKED = [
   { key: 'conduct.gift', group: 'Conduct and contact', label: 'Largest gift somebody may accept', suggest: 'PKR 5,000', why: USUAL },
   { key: 'conduct.answer', group: 'Conduct and contact', label: 'First answer to a complaint within, working days', most: 30, suggest: '3', why: USUAL },
   { key: 'contact.hr', group: 'Conduct and contact', label: 'Email of HR', suggest: 'hr@instechsol.com', why: 'From the careers page on instechsol.com' },
-  { key: 'contact.committee', group: 'Conduct and contact', label: 'Harassment committee, three names with phone numbers', long: true, why: 'The law asks for three members: one from senior management, one senior employee, and at least one woman' },
+  { key: 'contact.committee', group: 'Conduct and contact', label: 'Harassment committee, three names with phone numbers', long: true, start: 'Nadir [phone number], Zain [phone number] and Qanitah [phone number]', why: 'Put the numbers in place of the brackets. The law asks for three members: one from senior management, one senior employee, and at least one woman' },
 ];
 const LABELS = Object.fromEntries([...KNOWN.map(([key, label]) => [key, label]), ...ASKED.map((a) => [a.key, a.label])]);
 const TOKEN = /\{\{\s*([\w.]+)\s*\}\}/g;
@@ -120,7 +127,7 @@ async function factsFor(owner) {
       if (set) return { key: a.key, label: a.label, href, value: set, from: 'erp' };
       const answer = saves ? allowance[saves] : setting?.answers.find((x) => x.key === a.key)?.value;
       const given = answer !== null && answer !== undefined && answer !== '';
-      return { ...a, value: given ? String(answer) : a.suggest || '', from: given ? 'answer' : a.suggest ? 'suggested' : 'open' };
+      return { ...a, value: given ? String(answer) : a.suggest || a.start || '', from: given ? 'answer' : a.suggest ? 'suggested' : 'open' };
     }),
   ];
 }
@@ -149,10 +156,10 @@ const changedSince = (published, facts) => (published || []).flatMap((was) => {
 });
 
 async function saveAnswers(owner, user, body) {
-  const given = ASKED.filter((a) => body?.[a.key] !== undefined).map((a) => ({ ...a, value: String(body[a.key] ?? '').trim() }));
+  const given = ASKED.filter((a) => body?.[a.key] !== undefined).map((a) => ({ ...a, value: String(body[a.key] ?? '').trim() })).map((a) => (a.value === a.start ? { ...a, value: '' } : a));
   for (const a of given) {
     if (a.value && a.most && !(/^\d{1,3}$/.test(a.value) && Number(a.value) <= a.most)) throw fail(400, `${a.label}: enter a whole number up to ${a.most}.`);
-    if (/[[\]{}]/.test(a.value)) throw fail(400, `${a.label}: leave out the brackets.`);
+    if (/[[\]{}]/.test(a.value)) throw fail(400, `${a.label}: replace what is in brackets, and leave the brackets out.`);
     if (a.value.length > 600) throw fail(400, `${a.label}: keep it shorter.`);
   }
   const leave = given.filter((a) => a.saves);

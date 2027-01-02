@@ -8,4 +8,7 @@ async function settingsFor(owner) {
   return { ...settings, company: company && Object.values(company).some(Boolean) ? company : { ...company, ...COMPANY } };
 }
 
-module.exports = { settingsFor };
+// The office moved from Pakland City Center in I-8 to G-8/4. Where the old address was saved, the new one takes its place.
+const moveOffice = () => AccountsSetting.updateMany({ 'company.address': /pakland/i }, { $set: { 'company.address': COMPANY.address } });
+
+module.exports = { moveOffice, settingsFor };
