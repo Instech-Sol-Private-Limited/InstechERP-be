@@ -6,6 +6,7 @@ const Designation = require('../../../models/Designation');
 const DeskRequest = require('../../../models/DeskRequest');
 const Employee = require('../../../models/Employee');
 const EmployeeAsset = require('../../../models/EmployeeAsset');
+const Holiday = require('../../../models/Holiday');
 const JobOpening = require('../../../models/JobOpening');
 const Journey = require('../../../models/Journey');
 const Kpi = require('../../../models/Kpi');
@@ -79,10 +80,14 @@ module.exports = [
   },
   {
     key: 'shifts', label: 'Shifts', group: TIME, model: Shift, see: time, bring: time, same: ['name'],
-    columns: [col('name', 'Name'), col('startTime', 'Starts'), col('endTime', 'Ends'), col('workingDays', 'Working days', 'weekdays'), col('graceMinutes', 'Late after (minutes)'), col('isDefault', 'Standard shift', 'read')],
+    columns: [col('name', 'Name'), col('startTime', 'Starts'), col('endTime', 'Ends'), col('workingDays', 'Working days', 'weekdays'), col('graceMinutes', 'Late after (minutes)'), col('kind', 'Kind'), col('workMinutes', 'Minutes of work (flexible)'), col('breakStart', 'Break starts'), col('breakEnd', 'Break ends'), col('breakPaid', 'Break counts as work'), col('checkInFrom', 'Check-in from'), col('checkInUntil', 'Check-in until'), col('checkOutFrom', 'Check-out from'), col('checkOutUntil', 'Check-out until'), col('isDefault', 'Standard shift', 'read')],
     async after(rows, req) {
       if (!(await Shift.exists({ ...own(req), isDefault: true }))) await Shift.updateOne({ _id: rows[0].doc._id }, { isDefault: true });
     },
+  },
+  {
+    key: 'holidays', label: 'Holidays', group: TIME, model: Holiday, days: 'startDate', see: time, bring: time, same: ['name', 'startDate'],
+    columns: [col('name', 'Name'), col('startDate', 'First day', 'day'), col('endDate', 'Last day', 'day'), col('confirmed', 'Date is certain')],
   },
   {
     key: 'attendance', label: 'Attendance', group: TIME, model: Attendance, days: 'date', see: time, bring: time, same: ['employee', 'date'], upsert: true,

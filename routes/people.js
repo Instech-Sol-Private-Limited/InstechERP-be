@@ -7,7 +7,8 @@ const { protect, restrictTo, requirePermission } = require('../middleware/auth')
 const { adoptOldLeave, answering, canDecide, canWithdraw, decide, isWaitingFor } = require('../utils/approvals');
 const { officeFor } = require('../utils/officeLocation');
 const { TYPES, allowanceFor, leaveBalances, withBalance } = require('../utils/leave');
-const { monthlyTimesheet } = require('../utils/timesheet');
+const { addCounted, monthlyTimesheet } = require('../utils/timesheet');
+const { RULES, changeRules } = require('../utils/attendanceRules');
 const { todayKey, isDateKey, isMonthKey } = require('../utils/calendar');
 
 const attendance = express.Router();
@@ -29,8 +30,8 @@ attendance.get('/', async (req, res, next) => {
       filter.date = { $gte: `${key}-01`, $lte: `${key}-31` };
     }
     if (employee) filter.employee = employee;
-    const rows = await Attendance.find(filter).populate('employee', EMPLOYEE_FIELDS).sort('-date').lean();
-    res.json({ success: true, data: rows });
+    const rows = await Attendance.find(filter).populate('employee', `${EMPLOYEE_FIELDS} owner shift`).sort('-date').lean();
+    res.json({ success: true, data: await addCounted(req.companyOwnerId, rows) });
   } catch (err) { next(err); }
 });
 
@@ -44,7 +45,7 @@ const readMonth = (req) => {
 attendance.get('/summary', async (req, res, next) => {
   try {
     const month = readMonth(req);
-    const employees = await Employee.find({ owner: req.companyOwnerId, status: 'active' }).select(`${EMPLOYEE_FIELDS} owner shift dateOfJoining`).sort('employeeName').lean();
+    const employees = await Employee.find({ owner: req.companyOwnerId, status: 'active' }).select(`${EMPLOYEE_FIELDS} owner shift dateOfJoining deviceUserId worksRemotely`).sort('employeeName').lean();
     const data = await Promise.all(employees.map(async (e) => ({
       employee: { _id: e._id, employeeName: e.employeeName, designation: e.designation, department: e.department },
       ...(await monthlyTimesheet(e, month)).summary,
@@ -56,7 +57,7 @@ attendance.get('/summary', async (req, res, next) => {
 attendance.get('/timesheet/:employee', async (req, res, next) => {
   try {
     const month = readMonth(req);
-    const employee = await Employee.findOne({ _id: req.params.employee, owner: req.companyOwnerId }).select('employeeName owner shift dateOfJoining').lean();
+    const employee = await Employee.findOne({ _id: req.params.employee, owner: req.companyOwnerId }).select('employeeName owner shift dateOfJoining deviceUserId worksRemotely').lean();
     if (!employee) return res.status(404).json({ success: false, message: 'Employee not found.' });
     res.json({ success: true, data: { employeeName: employee.employeeName, ...(await monthlyTimesheet(employee, month)) } });
   } catch (err) { next(err); }
@@ -78,6 +79,23 @@ attendance.put('/office', restrictTo('superadmin', 'hr'), async (req, res, next)
     office.updatedBy = req.user._id;
     await office.save();
     res.json({ success: true, data: visibleOffice(office) });
+  } catch (err) { next(err); }
+});
+
+const visibleRules = (setting) => Object.fromEntries(RULES.map((k) => [k, setting[k]]));
+
+attendance.get('/rules', async (req, res, next) => {
+  try {
+    res.json({ success: true, data: visibleRules(await officeFor(req.companyOwnerId)) });
+  } catch (err) { next(err); }
+});
+
+attendance.put('/rules', restrictTo('superadmin', 'hr'), async (req, res, next) => {
+  try {
+    const setting = changeRules(await officeFor(req.companyOwnerId), req.body);
+    setting.updatedBy = req.user._id;
+    await setting.save();
+    res.json({ success: true, data: visibleRules(setting) });
   } catch (err) { next(err); }
 });
 

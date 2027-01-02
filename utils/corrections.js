@@ -9,6 +9,8 @@ const { fail } = require('./hr/access');
 const { readLink } = require('./links');
 const { officeFor } = require('./officeLocation');
 const { recordPunches } = require('./punches');
+const { countedDay } = require('./timesheet');
+const { momentOf } = require('./holidays');
 const { shiftFor, shiftMoment } = require('./shifts');
 
 const LONGEST = 18 * 60 * 60 * 1000;
@@ -52,25 +54,27 @@ async function readCorrection(employee, body) {
 }
 
 // Whether the salary for that month was made with this day taken off.
-async function payEffect(correction, before) {
+async function payEffect(correction, before, wasAbsent) {
   const salary = await Payroll.findOne({ employee: correction.employee, month: correction.date.slice(0, 7) }).select('deductions absentDays unpaidLeaves').lean();
   if (!salary) return { salaryMade: false, state: 'none' };
   const unpaidLeave = before.leaveRequest && (await LeaveRequest.exists({ _id: before.leaveRequest, type: 'unpaid' }));
-  const cut = salary.deductions > 0 && ((before.status === 'absent' && salary.absentDays > 0) || (unpaidLeave && salary.unpaidLeaves > 0));
+  const cut = salary.deductions > 0 && ((wasAbsent && salary.absentDays > 0) || (unpaidLeave && salary.unpaidLeaves > 0));
   return { salaryMade: true, state: cut ? 'waiting' : 'none' };
 }
 
 // Changes the day. The scans of the device stay as they are, in Punch.
 async function applyCorrection(correction, user) {
-  const employee = await Employee.findOne({ _id: correction.employee, owner: correction.owner }).select('owner shift').lean();
+  const employee = await Employee.findOne({ _id: correction.employee, owner: correction.owner }).select('owner shift deviceUserId worksRemotely').lean();
   if (!employee) throw fail(409, 'This employee record no longer exists.');
   const row = (await Attendance.findOne({ employee: employee._id, date: correction.date })) || new Attendance({ owner: correction.owner, employee: employee._id, date: correction.date });
   const before = snapshot(row.isNew ? null : row.toObject());
-  const { lateMinutes } = shiftMoment(await shiftFor(employee), correction.checkIn);
+  // Also a day that only counted as absent because a scan was missing.
+  const { status } = await countedDay(employee, correction.date, row.isNew ? null : before);
+  const { lateMinutes } = await momentOf(employee.owner, await shiftFor(employee), correction.checkIn);
   const late = correction.halfDay ? 0 : lateMinutes;
   row.set({ status: correction.halfDay ? 'half_day' : late ? 'late' : 'present', checkIn: correction.checkIn, checkOut: correction.checkOut, lateMinutes: late, source: 'correction', leaveRequest: null, markedBy: user._id, correction: correction._id });
   await row.save();
-  await AttendanceCorrection.updateOne({ _id: correction._id }, { $set: { before, pay: await payEffect(correction, before) } });
+  await AttendanceCorrection.updateOne({ _id: correction._id }, { $set: { before, pay: await payEffect(correction, before, status === 'absent') } });
 }
 
 // Puts the day back the way it was.

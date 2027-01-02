@@ -2,13 +2,12 @@ const express = require('express');
 const Employee = require('../models/Employee');
 const Shift = require('../models/Shift');
 const { protect, restrictTo, requirePermission } = require('../middleware/auth');
+const { SHIFT_FIELDS, makeDefault } = require('../utils/attendanceSetup');
 
 const router = express.Router();
 router.use(protect, restrictTo('superadmin', 'admin', 'hr'), requirePermission('employees'));
 
-const FIELDS = ['name', 'startTime', 'endTime', 'workingDays', 'graceMinutes'];
-const pick = (body) => Object.fromEntries(FIELDS.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
-const makeDefault = (shift) => Shift.updateMany({ owner: shift.owner, _id: { $ne: shift._id } }, { isDefault: false });
+const pick = (body) => Object.fromEntries(SHIFT_FIELDS.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
 
 router.get('/', async (req, res, next) => {
   try {

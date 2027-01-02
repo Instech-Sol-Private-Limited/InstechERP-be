@@ -16,8 +16,33 @@ async function shiftFor(employee) {
 
 const workingDaysOf = (shift) => shift?.workingDays || DEFAULT_WORKING_DAYS;
 
-// Minutes from start to end, across midnight if needed.
-const shiftLength = (shift) => (toMinutes(shift.endTime) - toMinutes(shift.startTime) + DAY) % DAY || DAY;
+// Minutes from the start of the shift until the clock shows `time`, across midnight if needed.
+const minutesUntil = (shift, time) => (toMinutes(time) - toMinutes(shift.startTime) + DAY) % DAY;
+const shiftSpan = (shift) => minutesUntil(shift, shift.endTime) || DAY;
+const isFlexible = (shift) => shift?.kind === 'flexible';
+const unpaidBreak = (shift) => (shift?.breakStart && shift.breakEnd && shift.breakPaid === false ? [minutesUntil(shift, shift.breakStart), minutesUntil(shift, shift.breakEnd)] : null);
+
+// The minutes of work a day on this shift asks for.
+function shiftLength(shift) {
+  if (isFlexible(shift)) return shift.workMinutes;
+  const pause = unpaidBreak(shift);
+  return shiftSpan(shift) - (pause ? Math.max(pause[1] - pause[0], 0) : 0);
+}
+
+const isShiftDay = (shift, date) => workingDaysOf(shift).includes(new Date(`${date}T00:00:00.000Z`).getUTCDay());
+
+// Minutes between the start of the shift on `date` and a moment. Negative is before the start.
+const minutesInto = (shift, date, moment) => Math.floor((localClock(moment).getTime() - new Date(`${date}T00:00:00.000Z`).getTime()) / MINUTE) - toMinutes(shift.startTime);
+
+// The minutes somebody worked between two moments, without an unpaid break.
+function workedMinutes(shift, date, checkIn, checkOut) {
+  if (!checkIn || !checkOut) return 0;
+  const minutes = Math.max(0, Math.round((checkOut - checkIn) / MINUTE));
+  const pause = unpaidBreak(shift);
+  if (!pause) return minutes;
+  const away = Math.min(minutesInto(shift, date, checkOut), pause[1]) - Math.max(minutesInto(shift, date, checkIn), pause[0]);
+  return Math.max(0, minutes - Math.max(away, 0));
+}
 
 // Which working day "now" belongs to, and how late a check-in now would be.
 // A day runs from halfway through the break before the shift until the same time next
@@ -26,14 +51,12 @@ function shiftMoment(shift, now = new Date()) {
   const clock = localClock(now);
   if (!shift) return { date: dayOf(clock), lateMinutes: 0 };
   const start = toMinutes(shift.startTime);
-  const length = shiftLength(shift);
+  const length = shiftSpan(shift);
   const dayBegins = start - Math.floor((DAY - length) / 2);
   const date = dayOf(new Date(clock.getTime() - dayBegins * MINUTE));
-  const startsAt = new Date(`${date}T00:00:00.000Z`).getTime() + start * MINUTE;
-  const minutesAfterStart = Math.floor((clock.getTime() - startsAt) / MINUTE);
-  const isWorkingDay = shift.workingDays.includes(new Date(`${date}T00:00:00.000Z`).getUTCDay());
-  const late = isWorkingDay && minutesAfterStart > shift.graceMinutes;
+  const minutesAfterStart = minutesInto(shift, date, now);
+  const late = !isFlexible(shift) && isShiftDay(shift, date) && minutesAfterStart > shift.graceMinutes;
   return { date, lateMinutes: late ? minutesAfterStart : 0 };
 }
 
-module.exports = { shiftFor, workingDaysOf, shiftLength, shiftMoment };
+module.exports = { isFlexible, isShiftDay, minutesInto, minutesUntil, shiftFor, shiftLength, shiftMoment, shiftSpan, workedMinutes, workingDaysOf };

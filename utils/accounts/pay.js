@@ -4,8 +4,9 @@ const Journey = require('../../models/Journey');
 const AttendanceCorrection = require('../../models/AttendanceCorrection');
 const LeaveRequest = require('../../models/LeaveRequest');
 const Payroll = require('../../models/Payroll');
-const { todayKey, workingDays } = require('../calendar');
-const { shiftFor, workingDaysOf } = require('../shifts');
+const { todayKey } = require('../calendar');
+const { daysAtWork } = require('../holidays');
+const { shiftFor } = require('../shifts');
 const { monthlyTimesheet } = require('../timesheet');
 const { waitingAdjustments, withAdjustment } = require('./adjustments');
 const { FIELD, loansOf } = require('./loans');
@@ -23,13 +24,13 @@ async function daysOff(employee, month, until = lastDayOf(month)) {
     LeaveRequest.find({ employee: employee._id, status: 'approved', type: 'unpaid', startDate: { $lte: until }, endDate: { $gte: `${month}-01` } }).select('startDate endDate').lean(),
     shiftFor(employee),
   ]);
-  const weekdays = workingDaysOf(shift);
   const start = `${month}-01`;
-  const unpaid = new Set(leaves.flatMap((l) => workingDays(l.startDate > start ? l.startDate : start, l.endDate < until ? l.endDate : until, weekdays)));
+  const scheduled = await daysAtWork(employee.owner, shift, start, until);
+  const unpaid = new Set(scheduled.filter((d) => leaves.some((l) => l.startDate <= d && l.endDate >= d)));
   // Somebody may have come in on a day of leave after all.
   sheet.days.forEach((d) => { if (['present', 'late', 'half_day'].includes(d.status)) unpaid.delete(d.date); });
   const absent = sheet.days.filter((d) => d.status === 'absent' && d.date <= until && !unpaid.has(d.date)).length;
-  return { summary: sheet.summary, unpaid: unpaid.size, absent, workingDays: workingDays(start, until, weekdays).length };
+  return { summary: sheet.summary, unpaid: unpaid.size, absent, byRule: sheet.days.filter((d) => d.status === 'absent' && d.why && d.date <= until && !unpaid.has(d.date)).length, workingDays: scheduled.length };
 }
 
 // The salaries still missing for a month, ready to be saved. Nothing is written here.
@@ -66,6 +67,7 @@ async function prepareMonth(owner, month, settings, { cutAbsence = true } = {}) 
     const cutDays = off.unpaid + (cutAbsence ? off.absent : 0);
     const deductions = Math.min(baseSalary, round((e.basicSalary / settings.dayDivisor) * cutDays));
     if (cutDays) notes.push(`${cutDays} unpaid ${cutDays === 1 ? 'day' : 'days'} taken off`);
+    if (cutAbsence && off.byRule) notes.push(`${off.byRule} ${off.byRule === 1 ? 'day counts' : 'days count'} as absent because a check-in or check-out is missing`);
     if (off.summary.noRecordDays) notes.push(`${off.summary.noRecordDays} working ${off.summary.noRecordDays === 1 ? 'day has' : 'days have'} no attendance record and ${off.summary.noRecordDays === 1 ? 'is' : 'are'} paid`);
     if (month >= todayKey().slice(0, 7)) notes.push('The month is not over yet');
 

@@ -4,8 +4,9 @@ const LeaveRequest = require('../../models/LeaveRequest');
 const ProjectAssignment = require('../../models/ProjectAssignment');
 const ProjectTask = require('../../models/ProjectTask');
 const TimeLog = require('../../models/TimeLog');
-const { addDays, todayKey, workingDays } = require('../calendar');
-const { shiftFor, shiftLength, workingDaysOf } = require('../shifts');
+const { addDays, todayKey } = require('../calendar');
+const { daysAtWork } = require('../holidays');
+const { shiftFor, shiftLength } = require('../shifts');
 const { COUNTED } = require('./metrics');
 
 const DAYS = 14;
@@ -31,7 +32,7 @@ async function workload(owner, who, visible) {
     const mine = (x) => String(x.assignee || x.employee) === String(p._id);
     const shift = await shiftFor(p);
     const away = leaves.filter(mine);
-    const scheduled = workingDays(today, until, workingDaysOf(shift));
+    const scheduled = await daysAtWork(owner, shift, today, until);
     const days = scheduled.filter((d) => !away.some((l) => l.startDate <= d && l.endDate >= d));
     const capacity = days.length * (shift ? shiftLength(shift) / 60 : 8);
     const open = active.filter(mine);

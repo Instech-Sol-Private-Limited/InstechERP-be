@@ -11,11 +11,11 @@ const PayrollRequest = require('../models/PayrollRequest');
 const User = require('../models/User');
 const { STAGES, DEFAULT_FLOW, KINDS, STAGE_ROLE } = require('./approvalStages');
 const { MANAGER_ROLES, hasFullAccess } = require('./roles');
-const { shiftFor, workingDaysOf } = require('./shifts');
+const { daysAtWork } = require('./holidays');
+const { shiftFor } = require('./shifts');
 const { recordPunches } = require('./punches');
 const { applyCorrection, undoCorrection } = require('./corrections');
 const { place, readAmount } = require('./accounts/adjustments');
-const { workingDays } = require('./calendar');
 const { requestEvent, waitingEvent } = require('./recordEvents');
 const { tellEmployees } = require('./notify');
 
@@ -91,8 +91,8 @@ async function leaveDays(leave) {
   // Counted again, because the shift may have changed since the request was made.
   const employee = await Employee.findOne({ _id: leave.employee, owner: leave.owner }).select('owner shift').lean();
   if (!employee) throw fail(409, 'This employee record no longer exists.');
-  const days = workingDays(leave.startDate, leave.endDate, workingDaysOf(await shiftFor(employee)));
-  if (!days.length) throw fail(409, "None of these dates are working days on the employee's current shift.");
+  const days = await daysAtWork(leave.owner, await shiftFor(employee), leave.startDate, leave.endDate);
+  if (!days.length) throw fail(409, "None of these dates are working days for this employee.");
   return days;
 }
 

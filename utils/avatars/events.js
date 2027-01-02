@@ -21,6 +21,7 @@ const Shift = require('../../models/Shift');
 const Task = require('../../models/Task');
 const { addDays, addMonths, companyTimeToDate, todayKey, workingDays } = require('../calendar');
 const { withScore } = require('../performance');
+const { holidaysBetween } = require('../holidays');
 const { workingDaysOf } = require('../shifts');
 const { questFor } = require('./rules');
 
@@ -141,15 +142,16 @@ function addGoals(events, people, teamGoal) {
 async function attendanceOf(owner, people, month, today) {
   const [first, last] = [`${month}-01`, lastDayOf(month)];
   const ids = people.filter((p) => p.employee).map((p) => p._id);
-  const [rows, shifts, leaves] = await Promise.all([
+  const [rows, shifts, leaves, holidays] = await Promise.all([
     Attendance.find({ owner, employee: { $in: ids }, date: { $gte: first, $lte: last } }).select('employee date status').lean(),
     Shift.find({ owner }).select('workingDays isDefault').lean(),
     LeaveRequest.find({ owner, status: 'approved', employee: { $in: ids }, startDate: { $lte: last }, endDate: { $gte: first } }).select('employee startDate endDate').lean(),
+    holidaysBetween(owner, first, last),
   ]);
   const standard = shifts.find((s) => s.isDefault);
   return new Map(people.map((p) => {
     const id = String(p._id);
-    const all = workingDays(first, last, workingDaysOf(shifts.find((s) => String(s._id) === String(p.employee?.shift)) || standard));
+    const all = workingDays(first, last, workingDaysOf(shifts.find((s) => String(s._id) === String(p.employee?.shift)) || standard)).filter((d) => !holidays.has(d));
     const mine = rows.filter((r) => String(r.employee) === id);
     const away = leaves.filter((l) => String(l.employee) === id);
     const off = (d) => away.some((l) => l.startDate <= d && l.endDate >= d) || mine.some((r) => r.date === d && r.status === 'leave');
