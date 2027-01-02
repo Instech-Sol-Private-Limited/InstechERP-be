@@ -3,12 +3,14 @@
 const Candidate = require('../../models/Candidate');
 const Employee = require('../../models/Employee');
 const Invoice = require('../../models/Invoice');
+const Lead = require('../../models/Lead');
 const Project = require('../../models/Project');
 const { fail, runsHr } = require('../hr/access');
 const { runsAccounts } = require('../accounts/access');
 const { withPayments } = require('../accounts/invoices');
 const { settingsFor } = require('../accounts/settings');
 const { companyMembers, followsProjects, projectFilter } = require('../projects/access');
+const { mine, worksInBd } = require('../bd/access');
 const { MANAGER_ROLES } = require('../roles');
 const { todayKey } = require('../calendar');
 const { escapeHtml } = require('./html');
@@ -24,15 +26,17 @@ const words = (value) => { const text = String(value || '').replaceAll('_', ' ')
 const seesAll = (user) => runsHr(user) || ['admin', 'accountant'].includes(user.role);
 const employeeFilter = (req) => ({ owner: req.companyOwnerId, ...(!seesAll(req.user) && { manager: req.user._id }) });
 
+const ownLeads = (req) => mine(req, 'bd');
+
 const KINDS = {
   employee: {
     label: 'An employee',
     allowed: (user) => seesAll(user) || MANAGER_ROLES.includes(user.role),
-    fields: { name: 'Full name', firstName: 'First name', designation: 'Designation', department: 'Department', manager: 'Manager', joined: 'Joining date', workLocation: 'Work location' },
+    fields: { name: 'Full name', firstName: 'First name', designation: 'Designation', department: 'Department', manager: 'Manager', joined: 'Joining date', workLocation: 'Work location', probationEnds: 'End of probation', lastDay: 'Last working day' },
     list: async (req) => (await Employee.find({ ...employeeFilter(req), status: 'active' }).select('employeeName designation').sort('employeeName').lean()).map((e) => ({ _id: e._id, label: e.employeeName, detail: e.designation })),
     async load(req, id) {
-      const e = await Employee.findOne({ _id: id, ...employeeFilter(req) }).select('employeeName email designation department manager supervisor dateOfJoining workLocation').populate('manager', 'name').lean();
-      return e && { to: e.email, name: e.employeeName, values: { name: e.employeeName, firstName: firstName(e.employeeName), designation: e.designation, department: e.department, manager: e.manager?.name || e.supervisor, joined: day(e.dateOfJoining), workLocation: e.workLocation } };
+      const e = await Employee.findOne({ _id: id, ...employeeFilter(req) }).select('employeeName email designation department manager supervisor dateOfJoining workLocation probationEndsOn lastWorkingDay').populate('manager', 'name').lean();
+      return e && { to: e.email, name: e.employeeName, values: { name: e.employeeName, firstName: firstName(e.employeeName), designation: e.designation, department: e.department, manager: e.manager?.name || e.supervisor, joined: day(e.dateOfJoining), workLocation: e.workLocation, probationEnds: day(e.probationEndsOn), lastDay: day(e.lastWorkingDay) } };
     },
   },
   candidate: {
@@ -54,6 +58,17 @@ const KINDS = {
           interviewTitle: next?.title, interviewPlace: next?.place,
         },
       };
+    },
+  },
+  // The ERP does not keep the email address of a client before there is a project, so it is typed in the email.
+  lead: {
+    label: 'A client from the leads',
+    allowed: worksInBd,
+    fields: { client: 'Client', clientFirstName: "Client's first name", title: 'Job title', meeting: 'Meeting date' },
+    list: async (req) => (await Lead.find(ownLeads(req)).select('clientName title').sort('-repliedOn').limit(500).lean()).map((l) => ({ _id: l._id, label: l.clientName, detail: l.title })),
+    async load(req, id) {
+      const l = await Lead.findOne({ _id: id, ...ownLeads(req) }).select('clientName title meetingOn').lean();
+      return l && { to: '', name: l.clientName, values: { client: l.clientName, clientFirstName: firstName(l.clientName), title: l.title, meeting: day(l.meetingOn) } };
     },
   },
   project: {

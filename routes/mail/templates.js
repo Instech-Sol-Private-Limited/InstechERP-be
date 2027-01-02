@@ -1,28 +1,23 @@
 // Email templates. Everyone can keep their own; managers and office staff also write them for others.
 const express = require('express');
 const MailTemplate = require('../../models/MailTemplate');
-const { fail, pick, route, same } = require('../../utils/hr/access');
-const { ROLES, hasFullAccess, isPortalRole } = require('../../utils/roles');
+const { fail, pick, route } = require('../../utils/hr/access');
+const { ROLES, isPortalRole } = require('../../utils/roles');
 const { layout } = require('../../utils/mail/html');
 const { KINDS, checkTokens, companyFor, fieldsOf, fill, kindsFor, mayUse } = require('../../utils/mail/records');
-const starters = require('../../utils/mail/starters');
+const { findTemplate, listTemplates, mayEdit } = require('../../utils/mail/templates');
 
 const router = express.Router();
 
 const mayShare = (user) => !isPortalRole(user.role);
-const mayEdit = (user, t) => same(t.createdBy, user) || (t.audience !== 'me' && hasFullAccess(user));
-// A template somebody made for others, and their own.
-const visible = (req) => ({ owner: req.companyOwnerId, $or: [{ createdBy: req.user._id }, { audience: 'everyone' }, { audience: 'roles', ...(!hasFullAccess(req.user) && { roles: req.user.role }) }] });
 
 router.get('/', route(async (req) => {
-  const list = await MailTemplate.find(visible(req)).populate('createdBy', 'name').sort('name').lean();
   const kinds = kindsFor(req.user);
   return {
     canShare: mayShare(req.user),
     kinds: kinds.map((key) => ({ key, label: KINDS[key].label })),
     fields: Object.fromEntries(['none', ...kinds].map((k) => [k, Object.entries(fieldsOf(k)).map(([key, label]) => ({ key, label }))])),
-    templates: list.filter((t) => mayUse(req.user, t.about)).map((t) => ({ ...t, canEdit: mayEdit(req.user, t) })),
-    starters: starters.filter((s) => mayUse(req.user, s.about)),
+    templates: await listTemplates(req),
   };
 }));
 
@@ -30,6 +25,7 @@ const FIELDS = ['name', 'subject', 'html', 'about', 'branded', 'audience', 'role
 async function save(req, template) {
   template.set(pick(req.body, FIELDS));
   if (!mayUse(req.user, template.about)) throw fail(403, 'Choose something you can open yourself to fill this template with.');
+  if (template.standard && template.audience === 'me') throw fail(400, 'This template is for the company. Make a copy of it to keep one for yourself.');
   if (template.audience !== 'me' && !mayShare(req.user)) throw fail(403, 'Your templates are for you only.');
   if (template.audience !== 'roles') template.roles = [];
   else if (!template.roles.length || template.roles.some((r) => !ROLES.includes(r))) throw fail(400, 'Choose who can use this template.');
@@ -40,22 +36,27 @@ async function save(req, template) {
 
 router.post('/', route((req) => save(req, new MailTemplate({ owner: req.companyOwnerId, createdBy: req.user._id })), 201));
 
-const find = async (req) => {
-  const template = await MailTemplate.findOne({ _id: req.params.id, ...visible(req) });
-  if (!template) throw fail(404, 'Template not found.');
-  return template;
-};
 const editable = async (req) => {
-  const template = await find(req);
-  if (!mayEdit(req.user, template)) throw fail(403, 'Only its author, the Operations Manager or the Super Admin can change this template.');
+  const template = await findTemplate(req, req.params.id);
+  if (!mayEdit(req.user, template)) throw fail(403, template.standard ? 'Only whoever runs the department can change this template.' : 'Only its author, the Operations Manager or the Super Admin can change this template.');
   return template;
 };
-router.patch('/:id', route(async (req) => save(req, await editable(req))));
-router.delete('/:id', route(async (req) => { await (await editable(req)).deleteOne(); }));
+router.patch('/:id', route(async (req) => {
+  const found = await editable(req);
+  if (found instanceof MailTemplate) return save(req, found);
+  // The first change of a standard template makes the company's own copy.
+  const { name, subject, html, about, branded, audience, standard } = found;
+  return save(req, new MailTemplate({ name, subject, html, about, branded, audience, standard, owner: req.companyOwnerId, createdBy: req.user._id }));
+}));
+router.delete('/:id', route(async (req) => {
+  const template = await editable(req);
+  if (!(template instanceof MailTemplate)) throw fail(400, 'A standard template cannot be deleted.');
+  await template.deleteOne();
+}));
 
 router.post('/:id/fill', route(async (req) => {
-  const template = await find(req);
-  return { ...(await fill(req, template, String(req.body.record || ""))), branded: template.branded };
+  const template = await findTemplate(req, req.params.id);
+  return { ...(await fill(req, template, String(req.body.record || ''))), branded: template.branded };
 }));
 
 // What the email looks like when it arrives.
