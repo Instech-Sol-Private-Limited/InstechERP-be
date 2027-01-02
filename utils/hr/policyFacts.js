@@ -15,6 +15,7 @@ const { fail } = require('./access');
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const SHOPS = 'The Shops and Establishments Ordinance 1969, which applies in Islamabad';
+const DORA = 'DORA, a long-running study of software teams';
 const USUAL = 'Usual for a company of this size';
 const sentence = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] || '');
 const ordinal = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'}`;
@@ -101,6 +102,15 @@ const ASKED = [
   { key: 'pay.review', group: 'Pay and performance', label: 'Salaries are looked at every, months', most: 36, suggest: '12', why: USUAL },
   { key: 'perform.plan', group: 'Pay and performance', label: 'Time to improve after a written plan, days', most: 180, suggest: '30', why: USUAL },
   { key: 'pay.claim', group: 'Pay and performance', label: 'Hand in an expense within, days', most: 180, suggest: '30', why: USUAL },
+  { key: 'plan.wip', group: 'Productivity and growth', label: 'Tasks one person works on at the same time', most: 10, suggest: '2', why: `${DORA}, advises a low limit; the number is a starting point` },
+  { key: 'plan.size', group: 'Productivity and growth', label: 'Longest task before it is split, working days', most: 20, suggest: '3', why: `${DORA}, advises a few days at most` },
+  { key: 'plan.focus', group: 'Productivity and growth', label: 'Time a day without meetings', suggest: 'two hours', why: 'A starting point, to be tried out' },
+  { key: 'own.review', group: 'Productivity and growth', label: 'Lessons of a serious problem written down within, working days', most: 30, suggest: '5', why: 'A starting point, to be tried out' },
+  { key: 'lead.oneToOne', group: 'Productivity and growth', label: 'How often managers talk with each person', suggest: 'every week, for 15 to 30 minutes', why: 'Gallup found that short and frequent talks work best' },
+  { key: 'grow.talk', group: 'Productivity and growth', label: 'Career talks every, months', most: 24, suggest: '6', why: 'A starting point, to be tried out' },
+  { key: 'grow.proof', group: 'Productivity and growth', label: 'Working at the next level before a promotion, months', most: 24, suggest: '6', why: 'From a career framework that a software company published on LeadDev' },
+  { key: 'learn.hours', group: 'Productivity and growth', label: 'Learning in working time, hours a month', most: 40, suggest: '4', why: 'A starting point, to be tried out' },
+  { key: 'learn.budget', group: 'Productivity and growth', label: 'Budget for courses', suggest: 'agreed for each course', why: 'An amount for each person a year is clearer, if you can set one' },
   { key: 'conduct.gift', group: 'Conduct and contact', label: 'Largest gift somebody may accept', suggest: 'PKR 5,000', why: USUAL },
   { key: 'conduct.answer', group: 'Conduct and contact', label: 'First answer to a complaint within, working days', most: 30, suggest: '3', why: USUAL },
   { key: 'contact.hr', group: 'Conduct and contact', label: 'Email of HR', suggest: 'hr@instechsol.com', why: 'From the careers page on instechsol.com' },
