@@ -4,6 +4,7 @@ const BdSetting = require('../../models/BdSetting');
 const { hasFullAccess } = require('../roles');
 const { companyMembers, fail, finalSay, noPasswords, pick, route, same } = require('../projects/access');
 const { runsAccounts } = require('../accounts/access');
+const { inTeam, teamsOf, TEAMS } = require('./teams');
 const { isDateKey, todayKey } = require('../calendar');
 
 const runsBd = (user) => hasFullAccess(user) || ['admin', 'bd_manager'].includes(user?.role);
@@ -11,11 +12,13 @@ const worksInBd = (user) => runsBd(user) || user?.role === 'bd';
 const only = (test, message) => (req, res, next) => (test(req.user) ? next() : next(fail(403, message)));
 const bdOnly = only(worksInBd, 'Only the BD team can open this.');
 const managersOnly = only(runsBd, 'Only the BD Manager can do this.');
+const teamOnly = (team) => only((user) => inTeam(user, team), `You are not in the ${TEAMS[team]} team. The BD Manager can add you.`);
 // Accounts sees what clients were asked for, because the money arrives there.
 const paymentsOnly = only((user) => worksInBd(user) || runsAccounts(user), 'Only BD and Accounts can open this.');
 
 const BD_ROLES = ['bd', 'bd_manager'];
-const bdPeople = (owner) => User.find({ companyOwner: owner, role: { $in: BD_ROLES }, status: 'active' }).select('name role employee').sort('name').lean();
+const bdPeople = (owner) => User.find({ companyOwner: owner, role: { $in: BD_ROLES }, status: 'active' }).select('name role employee bdTeams').sort('name').lean();
+const peopleIn = async (owner, team) => (await bdPeople(owner)).filter((p) => teamsOf(p).includes(team));
 const bdManagers = (owner) => User.find({ companyOwner: owner, role: 'bd_manager', status: 'active' }).distinct('_id');
 
 // Somebody's own work, or everybody's for whoever runs the department. `field` is where the person is stored.
@@ -42,4 +45,4 @@ function readDay(value, { past = false } = {}) {
   return value;
 }
 
-module.exports = { BD_ROLES, bdManagers, bdOnly, bdPeople, companyMembers, fail, finalSay, managersOnly, mine, noPasswords, paymentsOnly, pick, projectsFor, readDay, readPerson, route, runsAccounts, runsBd, same, settingsFor, worksInBd };
+module.exports = { BD_ROLES, bdManagers, bdOnly, bdPeople, companyMembers, fail, finalSay, managersOnly, mine, noPasswords, paymentsOnly, peopleIn, pick, projectsFor, readDay, readPerson, route, runsAccounts, runsBd, same, settingsFor, teamOnly, worksInBd };

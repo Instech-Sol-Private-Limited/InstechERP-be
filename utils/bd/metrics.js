@@ -10,6 +10,8 @@ const User = require('../../models/User');
 const { addDays, addMonths } = require('../calendar');
 const { getCurrencySetting, toUSD } = require('../currency');
 const { companyMembers } = require('./access');
+const { measureTouches, touchesIn } = require('./outreach');
+const { TEAMS, inTeam, teamOf } = require('./teams');
 
 const FIGURES = [
   { key: 'viewRate', label: 'Proposals viewed', unit: '%', better: 'higher', about: 'Of the proposals sent in this month, how many the client opened' },
@@ -18,6 +20,8 @@ const FIGURES = [
   { key: 'closeRate', label: 'Clients won', unit: '%', better: 'higher', about: 'Of the clients closed in this month, won against dead' },
   { key: 'connectsPerReply', label: 'Connects for each answer', unit: 'connects', better: 'lower', about: 'Connects used, without the refunded ones' },
   { key: 'prototypeReplyRate', label: 'Answers with a prototype', unit: '%', better: 'higher', about: 'The same share, only for proposals that came with a prototype' },
+  { key: 'fiverrWinRate', label: 'Fiverr buyers won', unit: '%', better: 'higher', about: 'Of the Fiverr buyers who wrote or ordered in this month, how many became a project' },
+  { key: 'outreachRate', label: 'Outreach answered', unit: '%', better: 'higher', about: 'Of the people contacted in this month. About 3% is usual for cold email' },
 ];
 
 const cents = (n) => Math.round(n * 100) / 100;
@@ -51,8 +55,9 @@ function measure(proposals, closed) {
   };
 }
 
-const proposalsIn = (filter, from, to) => Proposal.find({ ...filter, sentOn: range(from, to) }).select('by byName profile connects refunded viewedOn extras lead').populate('lead', 'status met').lean();
-const closedIn = (filter, from, to) => Lead.find({ ...filter, status: { $in: ['won', 'dead'] }, closedOn: range(from, to) }).select('bd bdName status value currency').lean();
+const proposalsIn = (filter, from, to) => Proposal.find({ ...filter, sentOn: range(from, to) }).select('team by byName profile connects refunded viewedOn extras lead').populate('lead', 'status met').lean();
+const closedIn = (filter, from, to) => Lead.find({ ...filter, status: { $in: ['won', 'dead'] }, closedOn: range(from, to) }).select('team bd bdName status value currency').lean();
+const newIn = (filter, from, to) => Lead.find({ ...filter, repliedOn: range(from, to) }).select('team status').lean();
 
 async function moneyOf(owner, from, to) {
   const projects = await Project.find({ user: { $in: await companyMembers(owner) } }).select('_id').lean();
@@ -79,19 +84,28 @@ const worth = (closed, rate) => cents(total(closed.filter((l) => l.status === 'w
 // The whole month for whoever runs the department: the company, each person and each profile.
 async function monthFigures(owner, month, people) {
   const [from, to] = monthDays(month);
-  const [proposals, closed, money] = await Promise.all([proposalsIn({ owner }, from, to), closedIn({ owner }, from, to), moneyOf(owner, from, to)]);
+  const [sent, closed, fresh, touches, money] = await Promise.all([proposalsIn({ owner }, from, to), closedIn({ owner }, from, to), newIn({ owner }, from, to), touchesIn(owner, from, to), moneyOf(owner, from, to)]);
+  const proposals = sent.filter((p) => teamOf(p) === 'upwork'); // views and connects are only known there
+  const offers = sent.filter((p) => teamOf(p) === 'fiverr');
+  const outreach = measureTouches(touches);
+  const buyers = fresh.filter((l) => teamOf(l) === 'fiverr');
   const keyFor = (id, name) => (id ? String(id) : `name:${name || ''}`);
   const names = new Map(people.map((p) => [String(p._id), p.name]));
-  const known = await User.find({ _id: { $in: [...proposals.map((p) => p.by), ...closed.map((l) => l.bd)].filter(Boolean) } }).select('name').lean();
+  const known = await User.find({ _id: { $in: [...sent.map((p) => p.by), ...closed.map((l) => l.bd), ...touches.map((t) => t.by)].filter(Boolean) } }).select('name').lean();
   known.forEach((u) => names.set(String(u._id), u.name));
-  [...proposals.map((p) => [p.by, p.byName]), ...closed.map((l) => [l.bd, l.bdName])].forEach(([id, name]) => { if (!id) names.set(keyFor(id, name), name || 'Nobody'); });
+  [...sent.map((p) => [p.by, p.byName]), ...closed.map((l) => [l.bd, l.bdName])].forEach(([id, name]) => { if (!id) names.set(keyFor(id, name), name || 'Nobody'); });
   const all = measure(proposals, closed);
   return {
     month,
-    all: { ...all, ...money, value: worth(closed, money.rate) },
+    all: { ...all, ...money, value: worth(closed, money.rate), fiverrWinRate: share(buyers.filter((l) => l.status === 'won').length, buyers.length), outreachRate: outreach.answerRate },
+    teams: Object.entries(TEAMS).map(([key, name]) => {
+      const won = closed.filter((l) => l.status === 'won' && teamOf(l) === key);
+      return { key, name, reached: { upwork: proposals.length, fiverr: offers.length, outreach: outreach.reached }[key], clients: fresh.filter((l) => teamOf(l) === key).length, won: won.length, value: worth(won, money.rate) };
+    }),
+    channels: outreach.channels,
     people: [...names].map(([key, name]) => {
       const won = closed.filter((l) => keyFor(l.bd, l.bdName) === key);
-      return { key, name, ...measure(proposals.filter((p) => keyFor(p.by, p.byName) === key), won), value: worth(won, money.rate) };
+      return { key, name, ...measure(proposals.filter((p) => keyFor(p.by, p.byName) === key), won), offers: offers.filter((p) => keyFor(p.by, p.byName) === key).length, contacted: measureTouches(touches.filter((t) => keyFor(t.by) === key)).reached, value: worth(won, money.rate) };
     }).sort((a, b) => b.sent - a.sent || b.won - a.won),
     profiles: [...new Set(proposals.map((p) => p.profile))].sort().map((profile) => ({ profile, ...measure(proposals.filter((p) => p.profile === profile), []) })),
   };
@@ -99,14 +113,18 @@ async function monthFigures(owner, month, people) {
 
 // For the monthly review of each person: { [employee id]: { proposalsSent, ... } }.
 async function measureBd(owner, employees, from, to) {
-  const users = await User.find({ employee: { $in: employees }, role: { $in: ['bd', 'bd_manager'] } }).select('employee').lean();
+  const users = await User.find({ employee: { $in: employees }, role: { $in: ['bd', 'bd_manager'] } }).select('employee role bdTeams').lean();
   if (!users.length) return {};
   const ids = users.map((u) => u._id);
-  const [proposals, closed] = await Promise.all([proposalsIn({ owner, by: { $in: ids } }, from, to), closedIn({ owner, bd: { $in: ids } }, from, to)]);
+  const [proposals, closed, touches] = await Promise.all([proposalsIn({ owner, by: { $in: ids } }, from, to), closedIn({ owner, bd: { $in: ids } }, from, to), touchesIn(owner, from, to)]);
   return Object.fromEntries(users.map((u) => {
     const own = (id) => String(id) === String(u._id);
-    const m = measure(proposals.filter((p) => own(p.by)), closed.filter((l) => own(l.bd)));
-    return [String(u.employee), { proposalsSent: m.sent, proposalsViewed: m.viewRate, proposalsAnswered: m.replyRate, clientsWon: m.won }];
+    const m = measure(proposals.filter((p) => own(p.by) && teamOf(p) === 'upwork'), closed.filter((l) => own(l.bd)));
+    const t = measureTouches(touches.filter((x) => own(x.by)));
+    const sent = proposals.filter((p) => own(p.by)).length;
+    // Empty for somebody who is not in that team, so that it does not count as a zero.
+    const sends = sent || inTeam(u, 'upwork') || inTeam(u, 'fiverr');
+    return [String(u.employee), { proposalsSent: sends ? sent : null, peopleContacted: t.reached || (inTeam(u, 'outreach') ? 0 : null), outreachAnswered: t.answerRate, proposalsViewed: m.viewRate, proposalsAnswered: m.replyRate, clientsWon: m.won }];
   }));
 }
 
