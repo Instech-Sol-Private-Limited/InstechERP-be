@@ -3,7 +3,9 @@ const mongoose = require('mongoose');
 const { context } = require('../logs/context');
 
 // Written by the ERP all day long. What is added or changed there is no activity of anybody; deleting and restoring still are.
-const QUIET = ['Notification', 'Punch', 'MailLog', 'AiUse', 'AutomationRun', 'CompanySnapshot', 'AvatarMonth'];
+const QUIET = ['Notification', 'Punch', 'MailLog', 'AiUse', 'AutomationRun', 'CompanySnapshot', 'AvatarMonth', 'NewsRead'];
+// Anonymous surveys: the log never holds who answered or what was answered, not even when it is deleted (utils/hr/surveys.js).
+const SEALED = ['SurveyTurnout', 'SurveyTally'];
 const LOGS = ['ActivityLog', 'SystemLog'];
 // Changes along with everything, or several times a minute.
 const SKIP = ['_id', '__v', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'deletedBy', 'deletedKey', 'deletion'];
@@ -18,7 +20,7 @@ const LONG = 4000;
 
 const HIDDEN = '(hidden)';
 const SECRET = /password|passcode|secret|token|twostep|codes$|keyhash|apikey|hostingerkey|credential|\botp\b/i;
-const follows = (model) => !LOGS.includes(model.modelName) && !QUIET.includes(model.modelName);
+const follows = (model) => !LOGS.includes(model.modelName) && !SEALED.includes(model.modelName) && !QUIET.includes(model.modelName);
 
 const isPlain = (v) => !!v && typeof v === 'object' && !v._bsontype && !Array.isArray(v) && !(v instanceof Date) && !Buffer.isBuffer(v) && !(v instanceof mongoose.Types.ObjectId);
 const textOf = (v) => JSON.stringify(v, (key, value) => (value === undefined ? null : value)) ?? 'null';
@@ -115,7 +117,7 @@ async function save(entries) {
 // pairs: [[record before, record after], ...]
 async function noteChanges(model, action, pairs) {
   const name = model.modelName;
-  if (LOGS.includes(name) || (!['deleted', 'restored'].includes(action) && !follows(model)) || !pairs.length) return;
+  if (LOGS.includes(name) || SEALED.includes(name) || (!['deleted', 'restored'].includes(action) && !follows(model)) || !pairs.length) return;
   const skip = [...SKIP, ...(SKIP_IN[name] || [])];
   const groups = new Map(); // by company and reader
   try {
