@@ -7,7 +7,7 @@ const { addMonths, isDateKey, todayKey } = require('../calendar');
 const { closeIfDone } = require('../hr/journeys');
 const { fail } = require('../hr/access');
 
-const KIND_WORDS = [['laptop', /laptop|macbook|notebook/i], ['screen', /screen|monitor|lcd|led/i], ['phone', /phone|mobile|\bsim\b/i], ['card', /card|key/i], ['network', /router|switch|modem/i], ['printer', /printer|scanner/i], ['power', /ups|inverter|generator|battery/i], ['furniture', /chair|desk|table|sofa/i], ['computer', /computer|\bpc\b|desktop/i]];
+const KIND_WORDS = [['laptop', /laptop|macbook|notebook/i], ['screen', /screen|monitor|\b(lcd|led)\b/i], ['phone', /phone|mobile|\bsim\b/i], ['card', /\b(cards?|keys?)\b/i], ['network', /router|switch|modem/i], ['printer', /printer|scanner/i], ['power', /\bups\b|inverter|generator|battery/i], ['furniture', /chair|\bdesks?\b|\btables?\b|sofa/i], ['computer', /computer|\bpc\b|desktop/i]];
 const kindOf = (name) => KIND_WORDS.find(([, words]) => words.test(name))?.[0] || 'other';
 const inRepair = (item) => item.repairs.some((r) => !r.backOn);
 

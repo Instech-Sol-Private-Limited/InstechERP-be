@@ -33,9 +33,9 @@ router.get('/', route(async (req) => {
   const item = (title, detail, href, more) => ({ title, detail, href, ...more });
   // The most urgent first. An urgent request is never mixed in with the rest.
   const attention = [
-    ...help.map((r) => item(r.title, `${r.urgent ? 'Urgent, ' : ''}asked by ${r.employee?.employeeName || 'a former employee'}`, HELP, { at: r.createdAt, late: r.urgent || r.createdAt < new Date(Date.now() - 2 * 86400000), first: r.urgent })),
-    ...running.filter((s) => s.left.length).map((s) => item(`Take away access to ${s.name}`, `${names(s.left)} left the company`, `${SUBSCRIPTIONS}&open=${s._id}`, { first: true, late: true })),
-    ...here.filter((e) => e.holder && e.holder.status !== 'active').map((e) => item(`Get back: ${e.name}`, `${e.holder.employeeName} left and still has it`, `${EQUIPMENT}&open=${e._id}`, { first: true, late: true })),
+    ...help.map((r) => item(r.title, `Asked by ${r.employee?.employeeName || 'a former employee'}`, HELP, { at: r.createdAt, late: r.createdAt < new Date(Date.now() - 2 * 86400000), first: r.urgent, mark: r.urgent && 'Urgent' })),
+    ...running.filter((s) => s.left.length).map((s) => item(`Take away access to ${s.name}`, `${names(s.left)} left the company`, `${SUBSCRIPTIONS}&open=${s._id}`, { first: true, mark: 'Urgent' })),
+    ...here.filter((e) => e.holder && e.holder.status !== 'active').map((e) => item(`Get back: ${e.name}`, `${e.holder.employeeName} left and still has it`, `${EQUIPMENT}&open=${e._id}`, { first: true, mark: 'Get it back' })),
     ...running.filter((s) => s.over).map((s) => item(`${s.name} has run out`, 'Renew it or end it, it was paid until', `${SUBSCRIPTIONS}&open=${s._id}`, { day: s.next, late: true })),
     ...running.filter((s) => !s.over && s.decideBy >= today && s.decideBy <= addDays(today, 14)).map((s) => item(`Keep ${s.name}?`, s.renewsItself ? 'It renews by itself. Cancel by' : 'Pay for it again by', `${SUBSCRIPTIONS}&open=${s._id}`, { day: s.decideBy })),
     ...buying.filter((r) => r.buy.state === 'open').map((r) => item(`Buy: ${r.title}`, `For ${r.requesterName}, approved`, PAGE, { at: approvedAt(r), late: approvedAt(r) < new Date(Date.now() - 3 * 86400000) })),
