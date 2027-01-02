@@ -1,8 +1,6 @@
 // Tasks and questions that automations hand to people.
 const express = require('express');
-const Employee = require('../models/Employee');
 const Task = require('../models/Task');
-const User = require('../models/User');
 const { protect } = require('../middleware/auth');
 const { linkFor } = require('../automation/links');
 const { taskClosed } = require('../automation/engine');
@@ -10,6 +8,7 @@ const { hasFullAccess } = require('../utils/roles');
 const { isDateKey, todayKey } = require('../utils/calendar');
 const { fail, route, same } = require('../utils/hr/access');
 const { tellUsers } = require('../utils/notify');
+const { peopleFor } = require('../utils/taskPeople');
 const { noPasswords } = require('../utils/projects/access');
 
 const router = express.Router();
@@ -40,16 +39,6 @@ router.get('/count', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// Who somebody can hand a to-do: themselves, and the logins of their own team. Full access reaches everybody.
-async function peopleFor(req) {
-  const owner = req.companyOwnerId;
-  const own = { _id: req.user._id, name: req.user.name };
-  const team = hasFullAccess(req.user)
-    ? { $or: [{ _id: owner }, { companyOwner: owner }] }
-    : { companyOwner: owner, employee: { $in: await Employee.find({ owner, manager: req.user._id, status: 'active' }).distinct('_id') } };
-  const others = await User.find({ ...team, status: 'active', _id: { $ne: req.user._id } }).select('name').sort('name').lean();
-  return [own, ...others];
-}
 router.get('/people', route(peopleFor));
 
 router.post('/', route(async (req) => {

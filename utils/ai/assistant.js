@@ -14,8 +14,9 @@ const TURNS = 6; // earlier questions that go along
 const PAY_PAGES = ['/hr?tab=payroll', '/hr?tab=requests', '/hr?tab=employees', '/hr?tab=recruitment', '/hr?tab=offboarding', '/accounts?tab=loans', '/accounts?tab=settlements', '/accounts?tab=asks', '/accounts?tab=taxes', '/accounts?tab=close', '/portal?tab=payslips', '/portal?tab=account', '/portal?tab=requests', '/dashboard/approvals'];
 
 const ROLES = { superadmin: 'the founder and Super Admin', operations_manager: 'the Operations Manager', admin: 'an admin', hr: 'the HR manager', accountant: 'the accountant', project_manager: 'a project manager', bd_manager: 'the BD manager', developer: 'a developer', bd: 'a BD', employee: 'an employee' };
-// Pages that never go along: sign-in details, deleted records, and lists that are about to be exported.
-const CLOSED_PAGES = ['/portal?tab=account', '/dashboard/superadmin', '/dashboard/settings', '/dashboard/activity', '/data'];
+// Pages that never go along: sign-in details, deleted records, lists that are about to be exported, single lines of a bank
+// statement, answers to a staff survey, and where the logins of subscriptions are kept.
+const CLOSED_PAGES = ['/accounts?tab=bank', '/hr?tab=surveys', '/portal?tab=surveys', '/operations?tab=subscriptions', '/portal?tab=account', '/dashboard/superadmin', '/dashboard/settings', '/dashboard/activity', '/data'];
 const line = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // Why a page stays out, or nothing.
@@ -37,6 +38,7 @@ const systemFor = ({ user, about, rules, lookups, pages, forms }) => [
 - Start with the answer itself. Be short: at most 120 words, unless they ask for more. Use "- " for lists and **bold** for the few words that matter. No headings and no tables.
 - Use only PAGE and what you look up. Never guess a number, a name, a date or a reason. Say so when something is not recorded.
 - Look things up whenever PAGE does not hold the whole answer. Look up several things at once when you need them. You see what this person can open. When something is missing, say that they may not have access to it, or that nobody recorded it.
+- A question about a rule, such as leave, hours, expenses or conduct: read the policy itself before you answer. Name the policy in the answer with a link to the page where they read it, and say what it says in its own words. When no policy covers it, say that it is not in the policies and that HR can tell them. Never fill the gap with what is usual elsewhere.
 - When they ask what needs attention, name the most urgent things first, with dates and names, and what to do about each.
 - You cannot change, send or approve anything yourself. Say on which page they can do it, as a link: [Name of the page](address). Use only addresses from PAGES, exactly as they are written there.
 - When they ask for a text, such as a message, a reminder, an update for a client or interview questions, write the whole text, ready to copy, with at most 250 words. Leave a blank in square brackets for what nobody recorded.
@@ -74,7 +76,7 @@ async function askAssistant(req) {
   const tool = {
     name: 'look_up',
     description: 'Reads one list or record of the ERP with the access of the person who asks. It returns JSON. It changes nothing.',
-    input_schema: { type: 'object', properties: { what: { type: 'string', enum: lookups.map((l) => l.key) }, id: { type: 'string', description: 'The _id of the record. Only for "project", from "projects", and for "my_policy", from "my_policies".' } }, required: ['what'], additionalProperties: false },
+    input_schema: { type: 'object', properties: { what: { type: 'string', enum: lookups.map((l) => l.key) }, id: { type: 'string', description: 'The _id of the record. Only for "project", from "projects", for "my_policy", from "my_policies", and for "policy", from "policies".' } }, required: ['what'], additionalProperties: false },
   };
   const run = async (input, name) => {
     if (name === 'open_form') return prepare(input);
