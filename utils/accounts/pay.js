@@ -68,6 +68,8 @@ async function prepareMonth(owner, month, settings, { cutAbsence = true } = {}) 
     const deductions = Math.min(baseSalary, round((e.basicSalary / settings.dayDivisor) * cutDays));
     if (cutDays) notes.push(`${cutDays} unpaid ${cutDays === 1 ? 'day' : 'days'} taken off`);
     if (cutAbsence && off.byRule) notes.push(`${off.byRule} ${off.byRule === 1 ? 'day counts' : 'days count'} as absent because a check-in or check-out is missing`);
+    const extra = off.summary.overtimeMinutes;
+    if (extra) notes.push(`${Math.floor(extra / 60)}h ${String(extra % 60).padStart(2, '0')}m of overtime is not in this salary yet. Add the amount under Overtime`);
     if (off.summary.noRecordDays) notes.push(`${off.summary.noRecordDays} working ${off.summary.noRecordDays === 1 ? 'day has' : 'days have'} no attendance record and ${off.summary.noRecordDays === 1 ? 'is' : 'are'} paid`);
     if (month >= todayKey().slice(0, 7)) notes.push('The month is not over yet');
 
