@@ -10,6 +10,7 @@ const User = require('../models/User');
 const { protect } = require('../middleware/auth');
 const { FEATURES, PRICES, modelsOf, monthStart, settingsOf, spentThisMonth } = require('../utils/ai/ask');
 const { askAssistant } = require('../utils/ai/assistant');
+const { briefOf, makeBrief } = require('../utils/ai/brief');
 const { answerQuestion, figuresOf, picture, prepare, startAnalysis } = require('../utils/ai/analysis');
 const { fillForm } = require('../utils/ai/forms');
 const { readKey } = require('../utils/ai/key');
@@ -51,6 +52,9 @@ router.post('/help', route(async (req) => {
 // A question about the page somebody is on, or about anything they can open themselves.
 router.post('/ask', route(askAssistant));
 router.post('/fill', route(fillForm));
+// What matters today, when somebody asks for it. It is made once a day for each person, and again when they want a fresh one.
+router.get('/brief', route(async (req) => briefOf(req)));
+router.post('/brief', route(makeBrief));
 
 const percent = (value, most) => (Number.isFinite(value) ? Math.min(Math.max(Math.round(value), 0), most) : null);
 // What became of an answer. `length` is only sent when the draft was the whole text.

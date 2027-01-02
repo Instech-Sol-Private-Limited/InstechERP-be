@@ -15,6 +15,7 @@ const taskSchema = new mongoose.Schema(
     closedAt: { type: Date, default: null },
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null }, // who it is about
     links: { type: mongoose.Schema.Types.Mixed, default: null }, // see automation/links.js
+    from: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // who handed it out by hand
     automationName: { type: String, default: '' },
     run: { type: mongoose.Schema.Types.ObjectId, ref: 'AutomationRun', default: null },
   },

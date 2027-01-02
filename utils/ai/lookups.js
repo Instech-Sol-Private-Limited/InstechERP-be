@@ -2,7 +2,7 @@
 // answer can never hold more than that person can open. Nothing here changes a record.
 const { hasFullAccess, isPortalRole } = require('../roles');
 
-// [key, what it holds, address, who, { salary: only when salaries are allowed, only: fields, id: needs a record }]
+// [key, what it holds, address, who, { salary: only when salaries are allowed, only: fields, id: needs a record, pick: takes that record out of the list and gives it in full }]
 const HR = ['hr'];
 const MONEY = ['admin', 'accountant'];
 const ACCOUNTS = ['accountant'];
@@ -22,19 +22,23 @@ const LOOKUPS = [
   ['my_requests', 'Own requests to HR and Accounts', '/portal/requests', 'linked', { salary: true }],
   ['my_payslips', 'Own payslips', '/portal/payslips', 'linked', { salary: true }],
   ['my_documents', 'Documents HR sent to the person or asked for', '/my-documents', 'linked'],
+  ['my_policies', 'The company policies this person has to follow: title, summary and whether they confirmed it. Read the right one with my_policy before you answer a question about a rule', '/policies/mine', 'linked', { only: ['_id', 'title', 'category', 'summary', 'mustConfirm', 'confirmedAt', 'confirmBy'] }],
+  ['my_policy', 'The full text of one of those policies', '/policies/mine', 'linked', { id: true, pick: true }],
+  ['meetings', 'Meetings with the founder', '/meetings', ['admin', 'hr', 'accountant', 'project_manager', 'bd_manager', 'bd']],
   ['approvals', 'What waits for an approval', '/approvals', ['admin', 'hr', 'accountant', 'project_manager', 'bd_manager'], { salary: true }],
   ['reports_and_requests', 'Reports, problems and decisions between managers', '/management', ['admin', 'hr', 'accountant', 'project_manager', 'bd_manager']],
   ['documents', 'Letters, contracts and files by name, status and date; not their text', '/documents', ['admin', 'hr', 'accountant', 'project_manager', 'bd_manager', 'bd']],
   ['employees', 'Everybody in the company: job, department, manager, joining date', '/employees', ['admin', 'hr', 'accountant', 'project_manager'], { only: PERSON }],
   ['attendance', 'Attendance of everybody this month', '/attendance', ['admin', ...HR]],
   ['leaves', 'Leave requests of everybody', '/leaves', ['admin', ...HR]],
+  ['leave_balances', 'Leave days that are left, for everybody', '/leaves/balances', ['admin', ...HR]],
   ['hr_attention', 'What HR has to look at', '/hr/attention', HR],
   ['hr_figures', 'KPIs of HR', '/hr/figures', HR],
-  ['recruitment', 'Job openings and candidates', '/recruitment', ['admin', 'hr', 'accountant', 'project_manager', 'bd_manager']],
+  ['recruitment', 'Job openings and candidates', '/recruitment', ['hr', 'accountant', 'project_manager', 'bd_manager']],
   ['joining_and_leaving', 'Onboarding and offboarding steps', '/journeys', HR],
   ['probation', 'Whose probation ends', '/journeys/probation', HR],
   ['employee_requests', 'Requests between HR and employees', '/requests/desk/hr', HR],
-  ['policies', 'Company policies', '/policies', ['admin', ...HR]],
+  ['policies', 'Company policies', '/policies', HR],
   ['team_performance', 'KPIs of the team this month', '/team', ['hr', 'accountant', 'project_manager', 'bd_manager']],
   ['projects', 'All projects: status, deadline, progress, next milestone', '/delivery/projects', PROJECTS],
   ['project', 'One project with its plan, tasks, milestones, updates and scope changes', '/delivery/projects/:id', PROJECTS, { id: true }],
@@ -86,40 +90,42 @@ function lookupsFor(user, salaries) {
 }
 
 // Private details nobody asks an AI about, and what only the program needs.
-const NEVER = /passw|secret|token|cnic|iban|bank(name|account)|accountnumber|accounttitle|payto|picture|image|birthday|emergency|^address$|^owner$|^user$|^__v$|deviceuser|snapshot|^can[A-Z]|^updatedAt$/i;
+const NEVER = /passw|secret|token|cnic|iban|bank(name|account)|accountnumber|accounttitle|payto|picture|image|birthday|emergency|^address$|^owner$|^user$|^__v$|deviceuser|snapshot|recovery|twostep|^deleted|^isdeleted$|^can[A-Z]|^updatedAt$/i;
 const PAY = /salary|salaries|gross|net ?(pay|salary)|payroll|payslip|allowance|gratuity|\badvance/i;
 // Lists that only fill the choices of a form.
 const CHOICES = ['categories', 'areas', 'templates', 'sources', 'withholding', 'profiles', 'niches', 'receivers', 'company'];
 const LONGEST = 24000; // characters of one answer
 
-function clean(value, { salaries, only }, depth = 0) {
-  if (Array.isArray(value)) return value.filter((v) => salaries || v?.category !== 'salary').map((v) => clean(v, { salaries, only }, depth + 1));
-  if (typeof value === 'string') return /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(value) ? value.slice(0, 16).replace('T', ' ') : value.slice(0, 1500);
+function clean(value, { salaries, only, longest = 1500 }, depth = 0) {
+  if (Array.isArray(value)) return value.filter((v) => salaries || v?.category !== 'salary').map((v) => clean(v, { salaries, only, longest }, depth + 1));
+  if (typeof value === 'string') return /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(value) ? value.slice(0, 16).replace('T', ' ') : value.slice(0, longest);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value)
     .filter(([k, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length) && !NEVER.test(k) && !CHOICES.includes(k) && (salaries || !PAY.test(k)) && (!only || only.includes(k)) && (k !== '_id' || depth <= 2))
-    .map(([k, v]) => [k, clean(v, { salaries, only }, depth + 1)]));
+    .map(([k, v]) => [k, clean(v, { salaries, only, longest }, depth + 1)]));
 }
 // The rows that still fit, and how many there were, so nobody counts a part for the whole.
-function shorten(data) {
+function shorten(data, longest = LONGEST) {
   const all = JSON.stringify(data ?? null);
-  if (all.length <= LONGEST) return all;
+  if (all.length <= longest) return all;
   const lists = Array.isArray(data) ? [[null, data]] : Object.entries(data).filter(([, v]) => Array.isArray(v));
   const size = lists.reduce((n, [, v]) => n + JSON.stringify(v).length, 0);
-  const share = Math.max(LONGEST - (all.length - size), 4000) / Math.max(size, 1);
+  const share = Math.max(longest - (all.length - size), 4000) / Math.max(size, 1);
   const cut = (v) => (share < 1 && v.length > 5 ? [...v.slice(0, Math.max(Math.floor(v.length * share), 5)), `… only a part: ${v.length} rows in total`] : v);
-  return JSON.stringify(Array.isArray(data) ? cut(data) : { ...data, ...Object.fromEntries(lists.map(([k, v]) => [k, cut(v)])) }).slice(0, LONGEST * 1.5);
+  return JSON.stringify(Array.isArray(data) ? cut(data) : { ...data, ...Object.fromEntries(lists.map(([k, v]) => [k, cut(v)])) }).slice(0, longest * 1.5);
 }
 
 // Asks this same server, the way the person's browser would.
-async function lookUp(req, { what, id }, salaries) {
+async function lookUp(req, { what, id }, salaries, longest = LONGEST) {
   const found = lookupsFor(req.user, salaries).find((l) => l.key === what);
   if (!found) return { ok: false, text: 'This person cannot open that, or it does not exist.' };
   if (found.id && !/^[a-f\d]{24}$/i.test(String(id || ''))) return { ok: false, text: 'Give the _id of the record.' };
   const res = await fetch(`http://127.0.0.1:${req.socket.localPort}/api${found.path.replace(':id', id)}`, { headers: { authorization: req.headers.authorization }, signal: AbortSignal.timeout(20000) });
   const body = await res.json().catch(() => null);
   if (!res.ok) return { ok: false, text: res.status === 403 ? 'This person has no access to that.' : 'That could not be read.' };
-  return { ok: true, about: found.about, text: shorten(clean(body?.data, { salaries, only: found.only })) };
+  const data = found.pick ? body?.data?.find((row) => String(row._id) === String(id)) : body?.data;
+  if (found.pick && !data) return { ok: false, text: 'There is no such record.' };
+  return { ok: true, about: found.pick ? data.title || found.about : found.about, text: shorten(clean(data, { salaries, only: found.only, ...(found.pick && { longest }) }), longest) };
 }
 
 module.exports = { lookUp, lookupsFor, PAY };
