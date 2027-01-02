@@ -14,6 +14,7 @@ const Payroll = require('../../../models/Payroll');
 const PayrollRequest = require('../../../models/PayrollRequest');
 const PayrollRun = require('../../../models/PayrollRun');
 const Project = require('../../../models/Project');
+const Repeat = require('../../../models/Repeat');
 const Settlement = require('../../../models/Settlement');
 const StaffLoan = require('../../../models/StaffLoan');
 const TaxDate = require('../../../models/TaxDate');
@@ -99,6 +100,10 @@ module.exports = [
     async check(doc, { req }) {
       if (doc.isModified('taxKind') && doc.taxKind !== 'none' && !(await settingsFor(req.companyOwnerId)).withholding.some((w) => w.key === doc.taxKind)) throw fail(400, '"Tax held back" is not in Accounts settings');
     },
+  },
+  {
+    ...accounts, key: 'repeats', label: 'Bills and invoices that repeat', model: Repeat, why: 'It starts from a bill or an invoice that is in the ERP.',
+    columns: [col('name', 'What'), col('kind', 'Kind'), col('everyMonths', 'Every (months)'), col('nextOn', 'Next one on'), col('paused', 'Paused'), col('stopped', 'Paused because')],
   },
   {
     key: 'expenses', label: 'Expenses and bills', group: GROUP, model: Expense, days: 'date',

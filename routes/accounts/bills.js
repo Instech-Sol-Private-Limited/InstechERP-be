@@ -4,21 +4,18 @@ const Expense = require('../../models/Expense');
 const Vendor = require('../../models/Vendor');
 const { protect } = require('../../middleware/auth');
 const { accountsOnly, fail, finalSay, pick, route } = require('../../utils/accounts/access');
+const { approvalFor, billEvent } = require('../../utils/accounts/bills');
 const { readAccount, readDay } = require('../../utils/accounts/ledger');
 const { assertOpen } = require('../../utils/accounts/periods');
+const { startRepeat } = require('../../utils/accounts/repeats');
 const { settingsFor } = require('../../utils/accounts/settings');
 const { addDays, isDateKey, todayKey } = require('../../utils/calendar');
-const { getCurrencySetting, toPKR } = require('../../utils/currency');
-const { emitEvent } = require('../../utils/events');
-const { hasFullAccess } = require('../../utils/roles');
 
 const router = express.Router();
 router.use(protect, accountsOnly);
 
 const VENDOR_FIELDS = ['name', 'email', 'phone', 'taxNumber', 'filer', 'taxKind', 'payTo', 'payDays', 'note', 'archived'];
 const BILL_FIELDS = ['title', 'category', 'amount', 'currency', 'date', 'dueDate', 'billNumber', 'supplier', 'link', 'note'];
-
-const billEvent = (what, bill, user) => emitEvent(`accounts.bill.${what}`, { owner: bill.owner, actor: user._id, record: { kind: 'bill', id: bill._id, label: bill.title }, data: { supplier: bill.vendor, category: bill.category, amount: bill.amount, currency: bill.currency, dueDate: bill.dueDate }, people: { recorder: bill.createdBy } });
 
 router.get('/', route(async (req) => {
   const owner = req.companyOwnerId;
@@ -70,9 +67,7 @@ async function read(req, bill) {
   if (bill.billNumber && bill.supplier && (await Expense.exists({ owner: req.companyOwnerId, supplier: bill.supplier, billNumber: bill.billNumber, _id: { $ne: bill._id } }))) throw fail(409, `Bill ${bill.billNumber} from this supplier is already entered.`);
 
   if (bill.isNew || ['amount', 'currency', 'supplier'].some((k) => bill.isModified(k)) || bill.approval.status === 'rejected') {
-    const [{ billLimit }, { usdToPkrRate }] = await Promise.all([settingsFor(req.companyOwnerId), getCurrencySetting(req.companyOwnerId)]);
-    const large = toPKR(bill.amount, bill.currency, usdToPkrRate) > billLimit;
-    bill.approval = !large ? { status: 'none' } : hasFullAccess(req.user) ? { status: 'approved', by: req.user._id, at: new Date() } : { status: 'waiting' };
+    bill.approval = await approvalFor(bill, req.user);
   }
   await assertOpen(req.companyOwnerId, bill.date);
   return bill;
@@ -81,6 +76,7 @@ async function read(req, bill) {
 router.post('/', route(async (req) => {
   const bill = await read(req, new Expense({ owner: req.companyOwnerId, createdBy: req.user._id, status: 'pending', date: new Date(todayKey()) }));
   await bill.save();
+  await startRepeat('bill', bill, req.body.repeats, req.user);
   billEvent('added', bill, req.user);
   if (bill.approval.status === 'waiting') billEvent('waiting', bill, req.user);
   return null;
@@ -92,6 +88,7 @@ router.patch('/:id', route(async (req) => {
   await assertOpen(req.companyOwnerId, bill.date);
   await read(req, bill);
   await bill.save();
+  await startRepeat('bill', bill, req.body.repeats, req.user);
   if (bill.approval.status === 'waiting' && before !== 'waiting') billEvent('waiting', bill, req.user);
   return null;
 }));

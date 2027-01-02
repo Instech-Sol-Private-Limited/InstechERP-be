@@ -9,6 +9,7 @@ const { developmentWaitingFor } = require('../utils/development/waiting');
 const { dataWaitingFor } = require('../utils/data/requests');
 const { projectsWaitingFor } = require('../utils/projects/waiting');
 const { STAGE_ROLE } = require('../utils/approvalStages');
+const { waitingCount } = require('../utils/day');
 const { withBalance } = require('../utils/leave');
 const { STAFF_ROLES, hasFullAccess } = require('../utils/roles');
 
@@ -57,8 +58,7 @@ router.get('/', async (req, res, next) => {
 
 router.get('/count', async (req, res, next) => {
   try {
-    const [waiting, hr, accounts, projects, development, data] = await Promise.all([waitingFor(req), hrWaitingFor(req.user, req.companyOwnerId), accountsWaitingFor(req.user, req.companyOwnerId), projectsWaitingFor(req.user, req.companyOwnerId), developmentWaitingFor(req.user, req.companyOwnerId), dataWaitingFor(req.user, req.companyOwnerId)]);
-    res.json({ success: true, data: { waiting: waiting.length + hr.length + accounts.length + projects.length + development.length + data.length } });
+    res.json({ success: true, data: { waiting: await waitingCount(req.user, req.companyOwnerId) } });
   } catch (err) { next(err); }
 });
 

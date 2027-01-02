@@ -17,7 +17,7 @@ const CLEAR = {
   'Attendance and leave': ['Attendance', 'AttendanceCorrection', 'Punch', 'LeaveRequest'],
   'Projects and development': ['Project', 'ProjectPlan', 'ProjectTask', 'ProjectAssignment', 'ProjectNote', 'ProjectUpdate', 'PaymentStage', 'ChangeRequest', 'TimeLog', 'Sprint', 'CodeReview', 'BugReport', 'TestCase', 'TestRun', 'Release', 'TechNote', 'TechSheet', 'DailyUpdate', 'DeveloperSkill'],
   'Leads and sales': ['Lead', 'Proposal', 'BdInvoice', 'BdMoney', 'IncentivePayout'],
-  Accounts: ['Payment', 'Invoice', 'Expense', 'ExpenseRequest', 'Vendor', 'Payroll', 'PayrollRun', 'PayrollRequest', 'PayAdjustment', 'Settlement', 'StaffLoan', 'CompanyLoan', 'CompanyAsset', 'MoneyAccount', 'MoneyTransfer', 'MonthClose', 'TaxDeposit'],
+  Accounts: ['Payment', 'Invoice', 'Expense', 'ExpenseRequest', 'Vendor', 'Payroll', 'PayrollRun', 'PayrollRequest', 'PayAdjustment', 'Settlement', 'StaffLoan', 'CompanyLoan', 'CompanyAsset', 'MoneyAccount', 'MoneyTransfer', 'MonthClose', 'TaxDeposit', 'Repeat'],
   'Documents and uploaded files': ['OfficeDocument', 'DocumentVersion'],
   'Company pages': ['CompanyGoal', 'CompanySnapshot', 'Decision', 'Meeting'],
   'Messages, AI history and points': ['Notification', 'Task', 'AutomationRun', 'MailLog', 'AiAnalysis', 'AiLesson', 'AiUse', 'DataRequest', 'Avatar', 'AvatarMonth', 'Recognition', 'Picture'],

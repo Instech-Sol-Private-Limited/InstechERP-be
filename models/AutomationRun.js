@@ -14,6 +14,7 @@ const automationRunSchema = new mongoose.Schema(
     waitingTask: { type: mongoose.Schema.Types.ObjectId, ref: 'Task', default: null },
     log: [{ _id: false, step: Number, action: String, status: String, message: String, at: { type: Date, default: Date.now } }],
     depth: { type: Number, default: 0 }, // how many automations led to this one
+    mailed: { type: [Number], default: [] }, // steps whose email was handed to the mail server, so none goes out twice
     lockedAt: { type: Date, default: null },
     attempts: { type: Number, default: 0 },
     dedupeKey: { type: String },

@@ -33,6 +33,9 @@ const expenseSchema = new mongoose.Schema(
     accountAmount: { type: Number, min: 0, default: null }, // only when the account has another currency
     // Written by the ERP itself, for example when a final settlement is paid. Such an expense changes only there.
     origin: { type: String, enum: ['', 'staff_loan', 'settlement', 'tax_deposit', 'connects', 'company_loan'], default: '' },
+    // Made because an earlier one repeats (models/Repeat.js), and for which day. Never two for the same day.
+    repeat: { type: mongoose.Schema.Types.ObjectId, ref: 'Repeat', default: null },
+    repeatDay: { type: String, default: null },
     notAsset: { type: Boolean, default: false }, // equipment that is too small for the list of property
   },
   { timestamps: true }
@@ -40,5 +43,7 @@ const expenseSchema = new mongoose.Schema(
 
 expenseSchema.index({ owner: 1, date: -1 });
 expenseSchema.index({ owner: 1, status: 1, dueDate: 1 });
+
+expenseSchema.index({ repeat: 1, repeatDay: 1 }, { unique: true, partialFilterExpression: { repeatDay: { $type: 'string' } } });
 
 module.exports = mongoose.model('Expense', expenseSchema);

@@ -17,6 +17,7 @@ const list = (value) => (Array.isArray(value) ? value : []);
 
 function cleanTiming(trigger, config = {}) {
   if (trigger.kind === 'event') return {};
+  if (trigger.afterOnly && config.when !== 'after') throw bad('The ERP only knows this afterwards, so choose “After it”.');
   const time = config.time || '09:00';
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw bad('Choose a time of day.');
   if (trigger.kind === 'date') {
@@ -87,6 +88,7 @@ async function validate(input, owner) {
     const where = `Step ${i + 1}`;
     const action = actions.get(step?.action);
     if (!action) throw bad(`${where}: choose what to do.`);
+    if (action.schedule && trigger.kind !== 'schedule') throw bad(`${where}: “${action.label}” only works on a schedule.`);
     const config = {};
     for (const field of action.fields) {
       const value = step.config?.[field.key];
@@ -106,6 +108,11 @@ async function validate(input, owner) {
         config[field.key] = cleanText(value, field, fields, where);
         if (field.required && !config[field.key]) throw bad(`${where}: fill in “${field.label}”.`);
       }
+    }
+    try {
+      await action.check?.({ trigger, config, owner });
+    } catch (err) {
+      throw err.status ? bad(`${where}: ${err.message}`) : err;
     }
     cleanSteps.push({ action: action.key, config });
   }

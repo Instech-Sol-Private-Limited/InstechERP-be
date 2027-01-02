@@ -5,11 +5,12 @@ const AutomationRun = require('../models/AutomationRun');
 const Employee = require('../models/Employee');
 const User = require('../models/User');
 const catalog = require('../automation/catalog');
-const { GROUPS, installFlows } = require('../automation/flows');
+const { FLOWS, GROUPS, installFlows } = require('../automation/flows');
 const { actions } = require('../automation/actions');
 const { OPERATORS, NO_VALUE } = require('../automation/conditions');
 const { cleanEvent, contextFor, inCompany } = require('../automation/context');
-const { settledDay, stopRuns } = require('../automation/engine');
+const { mailAbout, senderFor } = require('../automation/email');
+const { retryRun, settledDay, stopRuns } = require('../automation/engine');
 const { validate, optionsOf } = require('../automation/validate');
 const { protect, restrictTo } = require('../middleware/auth');
 const { ROLES } = require('../utils/roles');
@@ -34,10 +35,11 @@ router.get('/catalog', async (req, res, next) => {
     res.json({
       success: true,
       data: {
-        triggers: [...catalog.triggers.values()].map((t) => ({ key: t.key, kind: t.kind, group: t.group, label: t.label, about: t.about, fields: catalog.fieldsOf(t).map((f) => (known[f.key] ? { ...f, suggestions: known[f.key] } : f)), people: catalog.peopleOf(t) })),
-        actions: await Promise.all([...actions.values()].map(async ({ key, label, hint, fields }) => ({ key, label, hint, fields: await Promise.all(fields.map(async (f) => (f.options ? { ...f, options: await optionsOf(f, owner) } : f))) }))),
+        triggers: [...catalog.triggers.values()].map((t) => ({ key: t.key, kind: t.kind, afterOnly: !!t.afterOnly, mailAbout: mailAbout(t), group: t.group, label: t.label, about: t.about, fields: catalog.fieldsOf(t).map((f) => (known[f.key] ? { ...f, suggestions: known[f.key] } : f)), people: catalog.peopleOf(t) })),
+        actions: await Promise.all([...actions.values()].map(async ({ key, label, hint, fields, schedule = false, contact = false }) => ({ key, label, hint, schedule, contact, fields: await Promise.all(fields.map(async (f) => (f.options ? { ...f, options: await optionsOf(f, owner) } : f))) }))),
         flows: GROUPS.map(([name, about, rows]) => ({ name, about, rows: rows.map(([key, from, to]) => ({ key, from, to, description: catalog.templates.find((t) => t.key === key).description })) })),
         templates: catalog.templates.filter((t) => catalog.triggers.has(t.trigger.key)),
+        sender: !!(await senderFor(owner)),
         operators: OPERATORS,
         noValue: NO_VALUE,
         roles: ROLES,
@@ -64,6 +66,30 @@ router.post('/runs/:id/stop', async (req, res, next) => {
   try {
     if (!(await stopRuns({ _id: req.params.id, owner: req.companyOwnerId }, `Stopped by ${req.user.name}`))) throw fail(409, 'This run has already finished.');
     res.json({ success: true, message: 'Stopped.' });
+  } catch (err) { next(err); }
+});
+
+router.post('/runs/:id/retry', async (req, res, next) => {
+  try {
+    if (!(await retryRun({ _id: req.params.id, owner: req.companyOwnerId }, `Tried again by ${req.user.name}`))) throw fail(409, 'This run has not failed. Refresh and look again.');
+    const { status, log } = await AutomationRun.findById(req.params.id).select('status log').lean();
+    if (status === 'failed') throw fail(409, `It failed again. ${log[log.length - 1].message}`);
+    res.json({ success: true, message: 'Done.' });
+  } catch (err) { next(err); }
+});
+
+// Those that came with the ERP are there already.
+const readyMade = (key) => catalog.templates.find((t) => t.key === key && !FLOWS.some((f) => f.key === key));
+// Turns a ready-made one on as it is. It can be changed afterwards.
+router.post('/templates/:key', async (req, res, next) => {
+  try {
+    const template = readyMade(req.params.key);
+    if (!template) throw fail(404, 'This ready-made automation was not found.');
+    if (await Automation.exists({ owner: req.companyOwnerId, template: template.key })) throw fail(409, 'You have this one already. It is under Your automations.');
+    const automation = new Automation({ ...(await validate({ ...template, trigger: { config: {}, ...template.trigger } }, req.companyOwnerId)), template: template.key, owner: req.companyOwnerId, enabled: true, createdBy: req.user._id, updatedBy: req.user._id });
+    startFromNow(automation);
+    await automation.save();
+    res.status(201).json({ success: true, data: automation });
   } catch (err) { next(err); }
 });
 
@@ -127,7 +153,7 @@ router.get('/:id', async (req, res, next) => {
 
 router.post('/', async (req, res, next) => {
   try {
-    const automation = new Automation({ ...(await validate(req.body, req.companyOwnerId)), owner: req.companyOwnerId, enabled: req.body.enabled === true, createdBy: req.user._id, updatedBy: req.user._id });
+    const automation = new Automation({ ...(await validate(req.body, req.companyOwnerId)), template: readyMade(req.body.template)?.key || '', owner: req.companyOwnerId, enabled: req.body.enabled === true, createdBy: req.user._id, updatedBy: req.user._id });
     startFromNow(automation);
     await automation.save();
     res.status(201).json({ success: true, data: automation });

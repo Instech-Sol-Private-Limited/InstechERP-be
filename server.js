@@ -69,6 +69,7 @@ app.use('/api/hr', require('./routes/hr'));
 app.use('/api/company-email', require('./routes/companyEmail'));
 app.use('/api/accounts/invoices', require('./routes/accounts/invoices'));
 app.use('/api/accounts/bills', require('./routes/accounts/bills'));
+app.use('/api/accounts/repeats', require('./routes/accounts/repeats'));
 app.use('/api/accounts/cash', require('./routes/accounts/cash'));
 app.use('/api/accounts/balance', require('./routes/accounts/balance'));
 app.use('/api/accounts/borrowing', require('./routes/accounts/borrowing'));
@@ -149,6 +150,7 @@ mongoose
     require('./automation/engine').start();
     require('./utils/founder/weekly').start();
     require('./utils/meetings/reminders').start();
+    require('./utils/accounts/repeats').start();
     require('./utils/hr/slackInvites').start();
     require('./utils/hr/policyTemplates').addPoliciesForAll().catch((err) => console.error('Company policies:', err));
     require('./automation/flows').installAll().catch((err) => console.error('Department flows:', err));

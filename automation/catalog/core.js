@@ -6,6 +6,8 @@
 //   about       'none' when it is not about an employee. Otherwise their name, department and manager come by themselves.
 //   recordLabel what the record's name is called in messages; null when that is only the employee's name again.
 //   people      [{ key, label, find({ owner, event }) }] somebody else to reach; without find, their ids come with the event.
+//   afterOnly   true for a date trigger the ERP can only know afterwards, such as somebody who did not come.
+//   still       ({ owner, event }) says whether it is still true. Asked before something is emailed out of the company.
 //   link, portalLink, roleLinks   see automation/links.js
 const Employee = require('../../models/Employee');
 const LeaveRequest = require('../../models/LeaveRequest');

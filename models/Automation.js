@@ -7,6 +7,7 @@ const automationSchema = new mongoose.Schema(
     name: { type: String, required: [true, 'Give the automation a name'], trim: true, maxlength: 80 },
     enabled: { type: Boolean, default: false },
     flow: { type: String }, // one that came with the ERP (automation/flows.js)
+    template: { type: String, default: '' }, // the ready-made one it was turned on from
     trigger: {
       key: { type: String, required: true },
       config: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
@@ -17,6 +18,7 @@ const automationSchema = new mongoose.Schema(
     // Date and schedule automations: the last calendar day that has been dealt with.
     lastDay: { type: String, default: '' },
     runCount: { type: Number, default: 0 },
+    failToldOn: { type: String, default: '' }, // the day on which somebody was last told that it failed
     lastRunAt: { type: Date, default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },

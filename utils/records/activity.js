@@ -8,7 +8,7 @@ const LOGS = ['ActivityLog', 'SystemLog'];
 // Changes along with everything, or several times a minute.
 const SKIP = ['_id', '__v', 'createdAt', 'updatedAt', 'isDeleted', 'deletedAt', 'deletedBy', 'deletedKey', 'deletion'];
 const SKIP_IN = {
-  AttendanceDevice: ['lastSeenAt', 'lastPunchAt', 'syncedUntil'], Automation: ['runCount', 'lastRunAt'], ProjectTask: ['rank'],
+  AttendanceDevice: ['lastSeenAt', 'lastPunchAt', 'syncedUntil'], Automation: ['runCount', 'lastRunAt', 'lastDay', 'failToldOn'], Repeat: ['last', 'turn', 'startOn', 'lastDay'], ProjectTask: ['rank'],
   // Worked out from its payments, hours and people, which are in the log themselves.
   Project: ['lastActivityAt', 'taskUpdateCount', 'activeResourceCount', 'operationalHours', 'totalEarnedUSD', 'totalEarnedPKR', 'netEarnedUSD', 'netEarnedPKR'],
   User: ['session'], DataRequest: ['content'],

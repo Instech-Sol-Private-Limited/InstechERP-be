@@ -7,6 +7,7 @@ const { protect } = require('../../middleware/auth');
 const { accountsOnly, fail, pick, route } = require('../../utils/accounts/access');
 const { membersOf, readAccount, readDay } = require('../../utils/accounts/ledger');
 const { giveNumber, invoiceEvent, withPayments } = require('../../utils/accounts/invoices');
+const { startRepeat } = require('../../utils/accounts/repeats');
 const { assertOpen } = require('../../utils/accounts/periods');
 const { settingsFor } = require('../../utils/accounts/settings');
 const { addDays, isDateKey, todayKey } = require('../../utils/calendar');
@@ -46,11 +47,14 @@ router.get('/', route(async (req) => {
 router.post('/', route(async (req) => {
   const invoice = await read(req, new Invoice({ owner: req.companyOwnerId, createdBy: req.user._id }));
   await invoice.save();
+  await startRepeat('invoice', invoice, req.body.repeats, req.user);
   return { _id: invoice._id };
 }, 201));
 
 router.patch('/:id', route(async (req) => {
-  await (await read(req, await find(req, 'draft'))).save();
+  const invoice = await read(req, await find(req, 'draft'));
+  await invoice.save();
+  await startRepeat('invoice', invoice, req.body.repeats, req.user);
   return null;
 }));
 
