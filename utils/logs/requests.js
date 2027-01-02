@@ -5,6 +5,8 @@ const { within } = require('./context');
 const { write } = require('./logger');
 
 const SLOW = 3000;
+// An answer to an anonymous survey: when it came and from whom is written down nowhere, and a failure without the person.
+const SEALED = /^\/api\/surveys\/[^/]+\/answers/i;
 // The key of an attendance device is in its address. No other address holds a secret, and what was searched for is left out.
 const addressOf = (req) => req.originalUrl.split('?')[0].replace(/^(\/api\/device-events\/)[^/]+/, '$1(key)').slice(0, 300);
 
@@ -23,6 +25,10 @@ module.exports = function requests(req, res, next) {
     if (done) return;
     done = true;
     const ms = Number((process.hrtime.bigint() - started) / 1000000n);
+    if (SEALED.test(req.originalUrl)) {
+      if (res.statusCode < 400) return;
+      Object.assign(own, { user: undefined, ip: undefined });
+    }
     const status = res.writableFinished ? res.statusCode : 499; // whoever asked did not wait for the answer
     const level = status >= 500 ? 'Error' : status >= 400 && status !== 499 ? 'Warning' : 'Information';
     const Path = addressOf(req);

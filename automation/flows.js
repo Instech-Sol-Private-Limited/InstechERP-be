@@ -40,6 +40,10 @@ const GROUPS = [
     ['see-project', 'The ERP', 'Project managers'], ['see-client', 'The ERP', 'Project managers'], ['see-handover', 'The ERP', 'Project managers and Operations'], ['see-sprint', 'The calendar', 'Project managers'], ['deadline', 'The calendar', 'Project managers'], ['pm-milestone', 'The calendar', 'Project managers'], ['see-late-project', 'The ERP', 'Project managers and Operations'], ['see-review', 'The ERP', 'Reviewer'],
     ['bd-won', 'BD', 'BD and project managers'], ['see-lead', 'The ERP', 'BD'], ['see-payment', 'The ERP', 'Accounts'], ['see-draft', 'The ERP', 'Accounts'], ['see-repeated-invoice', 'The ERP', 'Accounts'], ['see-repeated-bill', 'The ERP', 'Accounts'], ['see-late-bill', 'The ERP', 'Accounts and Operations'], ['accounts-close', 'The calendar', 'Accounts'],
   ]],
+  ['Training and surveys', 'What people learn, and what they think of the company', [
+    ['grow-given', 'HR and managers', 'The employee'], ['grow-soon', 'The calendar', 'The employee'], ['grow-late', 'The ERP', 'Employee and manager'], ['grow-certificate', 'The calendar', 'Employee, manager and HR'],
+    ['grow-survey', 'HR', 'Everybody who is asked'], ['grow-survey-last', 'The calendar', 'Who has not answered'], ['grow-survey-closed', 'The ERP', 'HR'],
+  ]],
 ];
 const FLOWS = GROUPS.flatMap(([group, , rows]) => rows.map(([key, from, to]) => ({ key, group, from, to, template: catalog.templates.find((t) => t.key === key) })));
 const lost = FLOWS.find((f) => !f.template);
