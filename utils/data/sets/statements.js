@@ -2,7 +2,7 @@
 const BankLine = require('../../../models/BankLine');
 const BankStatement = require('../../../models/BankStatement');
 const { runsAccounts } = require('../../accounts/access');
-const { col } = require('./kit');
+const { col, parts } = require('./kit');
 
 const statements = { group: 'Accounts', see: runsAccounts, why: 'Upload it under Bank and cash, where it is compared with the ERP.' };
 
@@ -13,6 +13,6 @@ module.exports = [
   },
   {
     ...statements, key: 'statement-rows', label: 'Rows of bank statements', model: BankLine, days: 'day',
-    columns: [col('account', 'Account'), col('day', 'Date'), col('text', 'Text'), col('amount', 'Amount'), col('balance', 'Balance'), col('records', 'Matched records', '', { get: (l) => l.records?.length || 0 }), col('aside', 'Set aside because')],
+    columns: [col('account', 'Account'), col('day', 'Date'), col('text', 'Text'), col('amount', 'Amount'), col('balance', 'Balance'), parts('records', 'Matched with', ['key']), col('aside', 'Set aside because')],
   },
 ];
