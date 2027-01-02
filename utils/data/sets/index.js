@@ -21,7 +21,7 @@ function complete(column, schema) {
   };
 }
 
-const SETS = [...require('./hr'), ...require('./projects'), ...require('./bd'), ...require('./accounts'), ...require('./company')].map((set) => ({
+const SETS = [...require('./hr'), ...require('./projects'), ...require('./bd'), ...require('./accounts'), ...require('./statements'), ...require('./company')].map((set) => ({
   scope: async (req) => ({ owner: req.companyOwnerId }),
   ...set,
   columns: set.columns.map((c) => complete({ ...c, from: c.flag.from }, set.model.schema)),

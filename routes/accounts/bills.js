@@ -5,6 +5,7 @@ const Vendor = require('../../models/Vendor');
 const { protect } = require('../../middleware/auth');
 const { accountsOnly, fail, finalSay, pick, route } = require('../../utils/accounts/access');
 const { approvalFor, billEvent } = require('../../utils/accounts/bills');
+const { doublesOf, isRight, noteDoubleLater, secondLooks } = require('../../utils/accounts/looks');
 const { readAccount, readDay } = require('../../utils/accounts/ledger');
 const { assertOpen } = require('../../utils/accounts/periods');
 const { startRepeat } = require('../../utils/accounts/repeats');
@@ -19,12 +20,27 @@ const BILL_FIELDS = ['title', 'category', 'amount', 'currency', 'date', 'dueDate
 
 router.get('/', route(async (req) => {
   const owner = req.companyOwnerId;
-  const [bills, vendors, settings] = await Promise.all([
+  const [bills, vendors, settings, looks] = await Promise.all([
     Expense.find({ owner, origin: { $in: ['', null] }, category: { $ne: 'salary' }, $or: [{ status: 'pending' }, { status: 'paid', dueDate: { $ne: null }, date: { $gte: new Date(addDays(todayKey(), -365)) } }] }).populate('supplier', 'name payTo filer taxKind taxNumber').populate('createdBy approval.by', 'name').sort('dueDate date').lean(),
     Vendor.find({ owner }).sort('name').lean(),
     settingsFor(owner),
+    secondLooks(owner),
   ]);
-  return { bills, vendors, withholdTax: settings.withholdTax, withholding: settings.withholding, billLimit: settings.billLimit };
+  return { bills, vendors, looks, withholdTax: settings.withholdTax, withholding: settings.withholding, billLimit: settings.billLimit };
+}));
+
+// What is already there and looks like the one somebody is typing in.
+router.post('/alike', route(async (req) => {
+  const { title = '', supplier, billNumber = '', currency = 'PKR', _id = null } = req.body;
+  const vendor = supplier ? (await Vendor.findOne({ _id: supplier, owner: req.companyOwnerId }).select('name').lean())?.name : req.body.vendor;
+  if (!(Number(req.body.amount) > 0)) return [];
+  return doublesOf(req.companyOwnerId, { _id, title: String(title), vendor: String(vendor || ''), billNumber: String(billNumber), currency, amount: Number(req.body.amount), date: isDateKey(req.body.date) ? req.body.date : todayKey() });
+}));
+
+router.post('/:id/right', route(async (req) => {
+  if (!(await Expense.exists({ _id: req.params.id, owner: req.companyOwnerId }))) throw fail(404, 'Bill not found.');
+  if (!(await isRight(req.companyOwnerId, req.params.id, req.user))) throw fail(409, 'This one is not on the list any more. Refresh and look again.');
+  return null;
 }));
 
 router.post('/vendors', route(async (req) => {
@@ -78,6 +94,7 @@ router.post('/', route(async (req) => {
   await bill.save();
   await startRepeat('bill', bill, req.body.repeats, req.user);
   billEvent('added', bill, req.user);
+  noteDoubleLater(bill, req.user, req.body.sure === true);
   if (bill.approval.status === 'waiting') billEvent('waiting', bill, req.user);
   return null;
 }, 201));

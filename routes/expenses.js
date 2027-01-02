@@ -9,6 +9,7 @@ const { canSeeSalaries, visibleExpenses } = require('../utils/salaryAccess');
 const { containsText } = require('../utils/query');
 const { runsAccounts } = require('../utils/accounts/access');
 const { readAccount } = require('../utils/accounts/ledger');
+const { noteDoubleLater } = require('../utils/accounts/looks');
 const { assertOpen } = require('../utils/accounts/periods');
 
 router.use(protect, requirePermission('expenses'));
@@ -18,7 +19,7 @@ const checkCategory = (req, res, next) => {
   next();
 };
 
-const FIELDS = ['title','category','amount','currency','date','paidBy','paymentMethod','vendor','status','note'];
+const FIELDS = ['title','category','amount','currency','date','paidBy','paymentMethod','vendor','status','note','link'];
 const ORIGINS = { staff_loan: 'an advance or loan', settlement: 'a final settlement', tax_deposit: 'a tax deposit', connects: 'a connects purchase', company_loan: 'a payment on a company loan' };
 // Why this expense cannot be changed here, if it cannot.
 function locked(expense, body) {
@@ -99,6 +100,7 @@ router.post('/', checkCategory, [
     // Accounts can say right away where the money came from. Anyone else leaves that to them.
     const where = runsAccounts(req.user) && data.status !== 'pending' ? await readAccount(req.companyOwnerId, req.body, currency) : {};
     const expense = await Expense.create({ ...data, ...where, currency, owner: req.companyOwnerId, createdBy: req.user._id, amount: Number(req.body.amount) });
+    noteDoubleLater(expense, req.user, req.body.sure === true && runsAccounts(req.user));
     res.status(201).json({ success: true, data: expense });
   } catch (err) { next(err); }
 });

@@ -42,6 +42,7 @@ app.use('/api/documents', require('./routes/documents'));
 app.use('/api/my-documents', require('./routes/myDocuments'));
 app.use('/api/ai', require('./routes/ai'));
 app.use('/api/data', require('./routes/data'));
+app.use('/api/accounts/statements', require('./routes/accounts/statements'));
 app.use(readJson());
 
 // Routes
