@@ -3,13 +3,13 @@ const TechSheet = require('../../models/TechSheet');
 const { addDays, todayKey } = require('../calendar');
 const { WITHOUT_CODE } = require('../projects/work');
 const { fail } = require('../projects/access');
-const { shiftFor, workingDaysOf } = require('../shifts');
+const { daysAtWork } = require('../holidays');
+const { shiftFor } = require('../shifts');
 
 // A review is answered on the next working day at the latest.
 async function newRound(owner) {
-  const weekdays = workingDaysOf(await shiftFor({ owner }));
-  let day = addDays(todayKey(), 1);
-  for (let i = 0; i < 7 && !weekdays.includes(new Date(`${day}T00:00:00Z`).getUTCDay()); i += 1) day = addDays(day, 1);
+  const tomorrow = addDays(todayKey(), 1);
+  const [day = tomorrow] = await daysAtWork(owner, await shiftFor({ owner }), tomorrow, addDays(tomorrow, 30));
   return { askedAt: new Date(), answerBy: day };
 }
 
