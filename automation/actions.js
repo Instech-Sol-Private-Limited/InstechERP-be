@@ -5,11 +5,17 @@ const mongoose = require('mongoose');
 const Notification = require('../models/Notification');
 const Task = require('../models/Task');
 const { todayKey } = require('../utils/calendar');
+const { dayOf } = require('../utils/day');
+const { isPortalRole } = require('../utils/roles');
 const { check } = require('./conditions');
 const { linkFor, linksOf } = require('./links');
 const catalog = require('./catalog');
+const { contactStep, emailTeam } = require('./email');
 
 const names = (users) => (users.length > 4 ? `${users.slice(0, 3).map((u) => u.name).join(', ')} and ${users.length - 3} others` : users.map((u) => u.name).join(', '));
+
+// What comes with every step that tells people something.
+const BY_EMAIL = { key: 'email', label: 'Also send it by email', type: 'boolean' };
 
 async function tell(owner, users, { title, message = '', links = null, link }) {
   if (users.length) await Notification.insertMany(users.map((u) => ({ owner, user: u._id, title: title.slice(0, 200), message: message.slice(0, 2000), link: link || linkFor(u, links) })));
@@ -57,6 +63,7 @@ const actions = [
       { ...PEOPLE, label: 'Send to' },
       { key: 'title', label: 'Title', type: 'text', required: true, max: 120 },
       { key: 'message', label: 'Message', type: 'textarea', max: 1000 },
+      BY_EMAIL,
     ],
     async run(ctx, config) {
       const { users: all, missing } = await ctx.peopleFor(config.to);
@@ -65,10 +72,33 @@ const actions = [
       const users = config.to.includes('actor') || config.to.includes(`user:${actor}`) ? all : all.filter((u) => String(u._id) !== actor);
       if (!users.length && all.length) return { status: 'skipped', message: 'Only for whoever did it, so nothing was sent' };
       if (!users.length) return { status: 'skipped', message: `Nobody to send it to${missing.length ? `. The ERP could not find ${missing.join(' or ')}` : ''}` };
-      await tell(ctx.owner, users, { title: ctx.fill(config.title, 200), message: ctx.fill(config.message), links: linksOf(ctx.trigger, ctx.event.record) });
-      return { status: 'done', message: `Sent to ${names(users)}` };
+      const [title, message] = [ctx.fill(config.title, 200), ctx.fill(config.message)];
+      // By email first: when the server stops in between, a second message behind the bell does less harm than a second email.
+      const mailed = config.email ? await emailTeam(ctx, users.map((u) => ({ user: u, title, message }))) : '';
+      await tell(ctx.owner, users, { title, message, links: linksOf(ctx.trigger, ctx.event.record) });
+      return { status: 'done', message: `Sent to ${names(users)}${mailed}` };
     },
   },
+  {
+    key: 'day',
+    label: 'Send everybody their own day',
+    hint: 'What waits for each of them today. Nothing when there is nothing',
+    schedule: true,
+    fields: [{ ...PEOPLE, label: 'Send to' }, BY_EMAIL],
+    async run(ctx, config) {
+      const { users } = await ctx.peopleFor(config.to);
+      const days = [];
+      for (const user of users) {
+        const lines = await dayOf(user, ctx.owner);
+        if (lines.length) days.push({ user, title: `Your day: ${lines[0].short}${lines.length > 1 ? ' and more' : ''}`, message: lines.map((l) => l.text).join('\n') });
+      }
+      if (!days.length) return { status: 'skipped', message: 'Nothing waits for anybody today' };
+      const mailed = config.email ? await emailTeam(ctx, days) : '';
+      for (const { user, ...what } of days) await tell(ctx.owner, [user], { ...what, link: isPortalRole(user.role) ? '/portal?tab=overview' : '/dashboard/approvals' });
+      return { status: 'done', message: `Sent to ${names(days.map((d) => d.user))}${mailed}` };
+    },
+  },
+  contactStep,
   {
     key: 'task',
     label: 'Create a task',

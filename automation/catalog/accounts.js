@@ -24,13 +24,16 @@ const MONTH = { group: 'Month-end', about: 'none', recordLabel: 'Month', link: '
 
 module.exports = {
   triggers: [
+    { ...INVOICE, recordLabel: 'Client', key: 'accounts.invoice.drafted', label: 'The ERP prepares an invoice that repeats' },
     { ...INVOICE, key: 'accounts.invoice.sent', label: 'An invoice is sent' },
     { ...INVOICE, key: 'accounts.invoice.paid', label: 'An invoice is fully paid' },
     {
       ...INVOICE, key: 'accounts.invoice.due', kind: 'date', label: 'An unpaid invoice is due',
       find: async ({ owner, day }) => (await withPayments(owner, await Invoice.find({ owner, status: 'sent', dueDate: day }).lean())).filter((i) => i.left > 0).map(describe),
+      still: async ({ owner, event }) => (await withPayments(owner, await Invoice.find({ owner, _id: event.record.id, status: 'sent' }).lean())).some((i) => i.left > 0),
     },
     { ...BILL, key: 'accounts.bill.added', label: 'A bill is entered' },
+    { ...BILL, key: 'accounts.bill.repeated', label: 'The ERP enters a bill that repeats' },
     { ...BILL, key: 'accounts.bill.waiting', label: 'A bill needs approval' },
     { ...BILL, key: 'accounts.bill.approved', label: 'A bill is approved' },
     { ...BILL, key: 'accounts.bill.rejected', label: 'A bill is not approved' },

@@ -40,7 +40,7 @@ module.exports = {
     { key: 'hr.opening.approved', label: 'A position is opened', fields: [text('department', 'Department')], people: REQUESTER, ...RECRUITMENT, recordLabel: 'Position' },
     { key: 'hr.opening.rejected', label: 'A position is turned down', fields: [text('department', 'Department')], people: REQUESTER, ...RECRUITMENT, recordLabel: 'Position' },
     { key: 'hr.candidate.added', label: 'A candidate is added', fields: [position, choice('source', 'Source', Candidate.SOURCES)], ...RECRUITMENT },
-    { key: 'hr.candidate.stage_changed', label: 'A candidate moves to a new stage', fields: [choice('stage', 'Stage', STAGES), position], ...RECRUITMENT },
+    { key: 'hr.candidate.stage_changed', label: 'A candidate moves to a new stage', fields: [choice('stage', 'Stage', STAGES), position], ...RECRUITMENT, still: async ({ owner, event }) => !!(await Candidate.exists({ owner, _id: event.record.id, stage: event.data.stage })) },
     { key: 'hr.interview.scheduled', label: 'An interview is planned', fields: [position, { key: 'date', label: 'Date', type: 'date' }], people: INTERVIEWER, ...RECRUITMENT },
     {
       key: 'hr.interview.day', kind: 'date', label: 'Interview day', fields: [position], people: INTERVIEWER, ...RECRUITMENT,

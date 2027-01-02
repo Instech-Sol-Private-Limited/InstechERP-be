@@ -78,7 +78,7 @@ async function contextFor(owner, trigger, event) {
     const wanted = [{ _id: { $in: ids } }, { role: { $in: roles } }, ...(linked && event.employee ? [{ employee: event.employee }] : [])];
     // What the Operations Manager has to know reaches the Super Admin while nobody has that role.
     if (roles.includes('operations_manager') && !(await User.exists({ $and: [inCompany(owner), { role: 'operations_manager' }] }))) roles.push('superadmin');
-    const users = await User.find({ $and: [inCompany(owner), { $or: wanted }] }).select('name role employee').sort('name').lean();
+    const users = await User.find({ $and: [inCompany(owner), { $or: wanted }] }).select('name role employee email').sort('name').lean();
     if (linked && !users.some((u) => String(u.employee) === event.employee)) missing.push('a login for this employee');
     return { users, missing };
   }

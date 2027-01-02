@@ -3,11 +3,13 @@ const { AsyncLocalStorage } = require('async_hooks');
 const Automation = require('../models/Automation');
 const AutomationRun = require('../models/AutomationRun');
 const Task = require('../models/Task');
+const User = require('../models/User');
 const { onEvent } = require('../utils/events');
-const { localClock } = require('../utils/calendar');
+const { localClock, todayKey } = require('../utils/calendar');
+const { FULL_ACCESS_ROLES } = require('../utils/roles');
 const catalog = require('./catalog');
 const { actions, tell, addDays } = require('./actions');
-const { cleanEvent, contextFor } = require('./context');
+const { cleanEvent, contextFor, inCompany } = require('./context');
 const { checkAll } = require('./conditions');
 
 const MAX_DEPTH = 5; // an automation that keeps starting others is stopped here
@@ -18,6 +20,19 @@ const chain = new AsyncLocalStorage(); // remembers which run an event came from
 const claim = (filter, extra = {}) => AutomationRun.findOneAndUpdate(filter, { $set: { status: 'running', lockedAt: new Date(), resumeAt: null, waitingTask: null }, ...extra }, { new: true }).lean();
 const entry = (step, action, status, message) => ({ step, action, status, message: String(message || '').slice(0, 500), at: new Date() });
 const finish = (status) => ({ status, finishedAt: new Date(), lockedAt: null });
+
+// Somebody has to know, but not ten times a day for the same automation.
+async function tellFailure({ owner, automation, automationName }, reason) {
+  try {
+    const today = todayKey();
+    const first = await Automation.updateOne({ _id: automation, failToldOn: { $ne: today } }, { $set: { failToldOn: today } }, { timestamps: false });
+    if (!first.modifiedCount) return;
+    const users = await User.find({ $and: [inCompany(owner), { role: { $in: FULL_ACCESS_ROLES } }] }).select('name role').lean();
+    await tell(owner, users, { title: `An automation failed: ${automationName}`, message: `${reason}\nYou can try it again from its history.`, link: '/dashboard/automations?tab=history' });
+  } catch (err) {
+    console.error('Automations, telling about a failure:', err);
+  }
+}
 
 // Does the steps that are left, until the end or until one has to wait.
 async function advance(run) {
@@ -35,10 +50,10 @@ async function advance(run) {
       if (!trigger || !action) throw new Error('This step is no longer available in the ERP');
       const ctx = await contextFor(run.owner, trigger, run.event);
       if (run.event.employee && !ctx.employee) result = { status: 'stop', message: 'The employee record no longer exists' };
-      else result = await chain.run({ depth: run.depth + 1 }, () => action.run({ ...ctx, run }, step.config));
+      else result = await chain.run({ depth: run.depth + 1 }, () => action.run({ ...ctx, run, step: i }, step.config));
     } catch (err) {
       console.error(`Automation "${run.automationName}", step ${i + 1}:`, err);
-      await save(finish('failed'), entry(i, step.action, 'failed', err.message));
+      if (await save(finish('failed'), entry(i, step.action, 'failed', err.message))) await tellFailure(run, err.message);
       return;
     }
     const line = entry(i, step.action, result.status, result.message);
@@ -54,6 +69,7 @@ async function advance(run) {
         } catch (err) {
           console.error(`Automation "${run.automationName}", step ${i + 1}:`, err);
           await AutomationRun.updateOne({ _id: run._id, status: 'waiting' }, { $set: finish('failed'), $push: { log: entry(i, step.action, 'failed', err.message) } });
+          await tellFailure(run, err.message);
         }
       }
       return;
@@ -150,7 +166,7 @@ async function tick() {
     for (let run; (run = await claim({ status: 'waiting', resumeAt: { $ne: null, $lte: new Date() } })); ) await advance(run);
     // Runs cut off by a restart. A step that keeps bringing the server down is not tried forever.
     const stuck = { $or: [{ status: 'running', lockedAt: { $lt: new Date(Date.now() - STUCK_MS) } }, { status: 'queued', createdAt: { $lt: new Date(Date.now() - STUCK_MS) } }] };
-    await AutomationRun.updateMany({ ...stuck, attempts: { $gte: 3 } }, { $set: finish('failed') });
+    for (let run; (run = await AutomationRun.findOneAndUpdate({ ...stuck, attempts: { $gte: 3 } }, { $set: finish('failed') }).lean()); ) await tellFailure(run, 'The server stopped three times while it was working on this.');
     for (let run; (run = await claim(stuck, { $inc: { attempts: 1 } })); ) await advance(run);
   } catch (err) {
     console.error('Automations:', err);
@@ -182,6 +198,16 @@ async function taskClosed(task, user) {
   await tell(run.owner, users, { title: `Not approved: ${task.title}`, message: said });
 }
 
+// Goes on with the step that failed. What was done before it is not done again.
+async function retryRun(filter, message) {
+  const run = await AutomationRun.findOne({ ...filter, status: 'failed' }).lean();
+  if (!run) return false;
+  const again = await claim({ _id: run._id, status: 'failed' }, { $set: { status: 'running', lockedAt: new Date(), resumeAt: null, waitingTask: null, finishedAt: null, attempts: 0 }, $pull: { mailed: run.cursor }, $push: { log: entry(-1, 'retry', 'done', message) } });
+  if (!again) return false;
+  await advance(again);
+  return true;
+}
+
 async function stopRuns(filter, message) {
   const ids = await AutomationRun.find({ ...filter, status: { $in: ['queued', 'running', 'waiting'] } }).distinct('_id');
   await AutomationRun.updateMany({ _id: { $in: ids }, status: { $in: ['queued', 'running', 'waiting'] } }, { $set: { ...finish('stopped'), waitingTask: null, resumeAt: null }, $push: { log: entry(-1, 'stop', 'stopped', message) } });
@@ -195,4 +221,4 @@ function start() {
   setInterval(tick, 60 * 1000).unref();
 }
 
-module.exports = { start, tick, taskClosed, stopRuns, settledDay, runsOn };
+module.exports = { start, tick, retryRun, taskClosed, stopRuns, settledDay, runsOn };

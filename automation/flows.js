@@ -32,6 +32,14 @@ const GROUPS = [
     ['dev-review', 'Developer', 'Reviewer'], ['dev-changes', 'Reviewer', 'Developer'], ['dev-approved', 'Reviewer', 'Developer'], ['dev-critical', 'Developer', 'Project managers and Operations'],
     ['dev-release', 'Developer', 'Project managers'], ['dev-go', 'Project managers', 'Developer'], ['flow-release-back', 'Project managers', 'Developer'], ['dev-problem', 'Developer', 'Project managers and Operations'],
   ]],
+  ['What the ERP notices', 'What should have happened and did not, and days nobody should miss', [
+    ['day-summary', 'The ERP', 'Everybody'], ['overdue', 'The ERP', 'Whoever has the to-do'],
+    ['see-absent', 'Attendance', 'Employee, manager and HR'], ['see-checkout', 'Attendance', 'The employee'], ['see-late', 'Attendance', 'Employee and manager'], ['see-hours', 'Attendance', 'Developer'], ['see-away', 'The calendar', 'Manager'],
+    ['see-birthday', 'The calendar', 'The employee'], ['anniversary', 'The calendar', 'Employee and manager'], ['see-details', 'The ERP', 'New employee'], ['see-policy', 'The ERP', 'Who has not confirmed'], ['see-policy-late', 'The ERP', 'Employee and manager'],
+    ['see-candidate', 'The ERP', 'HR'], ['see-probation', 'The ERP', 'HR'], ['see-last-day', 'The calendar', 'HR and manager'],
+    ['see-project', 'The ERP', 'Project managers'], ['see-client', 'The ERP', 'Project managers'], ['see-handover', 'The ERP', 'Project managers and Operations'], ['see-sprint', 'The calendar', 'Project managers'], ['deadline', 'The calendar', 'Project managers'], ['pm-milestone', 'The calendar', 'Project managers'], ['see-late-project', 'The ERP', 'Project managers and Operations'], ['see-review', 'The ERP', 'Reviewer'],
+    ['bd-won', 'BD', 'BD and project managers'], ['see-lead', 'The ERP', 'BD'], ['see-payment', 'The ERP', 'Accounts'], ['see-draft', 'The ERP', 'Accounts'], ['see-repeated-invoice', 'The ERP', 'Accounts'], ['see-repeated-bill', 'The ERP', 'Accounts'], ['see-late-bill', 'The ERP', 'Accounts and Operations'], ['accounts-close', 'The calendar', 'Accounts'],
+  ]],
 ];
 const FLOWS = GROUPS.flatMap(([group, , rows]) => rows.map(([key, from, to]) => ({ key, group, from, to, template: catalog.templates.find((t) => t.key === key) })));
 const lost = FLOWS.find((f) => !f.template);

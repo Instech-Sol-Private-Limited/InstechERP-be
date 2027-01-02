@@ -27,6 +27,9 @@ const invoiceSchema = new mongoose.Schema(
     total: { type: Number, min: 0, default: 0 },
     note: { type: String, trim: true, maxlength: 1000, default: '' },
     reminders: [{ _id: false, at: Date, by: user, note: { type: String, trim: true, maxlength: 300 } }],
+    // Made because an earlier one repeats (models/Repeat.js), and for which day. Never two for the same day.
+    repeat: { type: mongoose.Schema.Types.ObjectId, ref: 'Repeat', default: null },
+    repeatDay: { type: String, default: null },
     createdBy: user,
     sentAt: { type: Date, default: null },
     voidReason: { type: String, trim: true, maxlength: 500, default: '' },
@@ -46,5 +49,7 @@ invoiceSchema.pre('validate', function (next) {
 invoiceSchema.index({ owner: 1, status: 1, dueDate: 1 });
 invoiceSchema.index({ project: 1 });
 invoiceSchema.index({ owner: 1, serial: 1 }, { unique: true, partialFilterExpression: { serial: { $type: 'number' } } });
+
+invoiceSchema.index({ repeat: 1, repeatDay: 1 }, { unique: true, partialFilterExpression: { repeatDay: { $type: 'string' } } });
 
 module.exports = mongoose.model('Invoice', invoiceSchema);
