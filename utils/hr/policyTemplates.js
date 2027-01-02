@@ -55,7 +55,7 @@ const TEMPLATES = [
 
 # Not coming in
 - Tell your manager before your shift starts, and ask for leave in the portal the same day.
-- A day without a check-in and without leave counts as absent, and absent days are not paid.
+- {{work.noCheckIn}} Absent days are not paid.
 - {{work.noCheckOut}}
 - {{work.absent}} working days in a row without a word are treated as serious misconduct.
 

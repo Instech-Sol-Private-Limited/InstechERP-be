@@ -43,6 +43,7 @@ function breakText(shifts) {
 }
 // The fallbacks are the rules in Hik-Connect on 1 January 2027, until the ERP has settings of its own for them.
 const overtimeText = ({ overtimeAfterMinutes: from = 120 }) => (from === null ? 'The ERP does not count overtime by itself. Your manager writes it down for Accounts.' : `Overtime counts when you work at least ${length(from) || 'a minute'} longer than your shift. Work before your shift or on a day off is counted only when it was agreed in writing.`);
+const noCheckInText = ({ noRecordAbsent: absent }) => (absent ? 'A working day without a check-in and without leave counts as absent.' : 'When you miss a working day without leave, HR records it as absent.');
 const noCheckOutText = ({ missingCheckOutAbsent: absent }) => (absent ? 'A day without a check-out counts as absent until it is corrected.' : 'If you forgot to check out, ask for a correction the next day.');
 
 const STEP = { manager: 'your manager', hr: 'HR', accounts: 'Accounts', operations: 'the Operations Manager' };
@@ -55,6 +56,7 @@ const KNOWN = [
   ['work.shifts', 'Working days and hours', '/hr?tab=shifts', (c) => c.shifts.length && shiftLines(c.shifts)],
   ['work.grace', 'How late somebody can come before it counts as late', '/hr?tab=shifts', (c) => c.shifts.length && graceText(c.shifts)],
   ['work.early', 'Leaving early counts from, minutes before the end', '/hr?tab=shifts', (c) => length(c.office.earlyLeaveMinutes ?? 10) || '0 minutes'],
+  ['work.noCheckIn', 'A day without a check-in', '/hr?tab=shifts', (c) => noCheckInText(c.office)],
   ['work.noCheckOut', 'A day without a check-out', '/hr?tab=shifts', (c) => noCheckOutText(c.office)],
   ['work.overtimeFrom', 'When overtime counts', '/hr?tab=shifts', (c) => overtimeText(c.office)],
   ['fix.days', 'Days back an attendance correction can go', '/hr?tab=corrections', (c) => c.office.correctionDays],
